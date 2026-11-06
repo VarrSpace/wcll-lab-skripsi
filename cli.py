@@ -125,6 +125,57 @@ def cmd_traffic(args):
     return 0
 
 
+def cmd_pilot(args):
+    import os
+    import subprocess
+
+    import pandas as pd
+
+    if args.nomor != 1:
+        print(f"Pilot {args.nomor} diimplementasikan saat diminta.", file=sys.stderr)
+        return 2
+    cfg = runner.load_config(args.config_dir)
+    out = cfg.data_dir / "pilot"
+    if args.pemecah_seri_cetak:
+        pd.DataFrame(runner.tiebreak_rows(cfg, args.topo)).to_csv(sys.stdout, index=False)
+        return 0
+    if args.gabung_host:
+        host = pd.read_csv(args.gabung_host)
+        table = pd.read_csv(out / "pilot1_capacity.csv")
+        for i, row in table.iterrows():
+            part = host[(host["epoch"] >= row["t_mulai_jendela"]) & (host["epoch"] <= row["t_akhir_jendela"])]
+            table.loc[i, "host_idle_min_pct"] = part["host_idle_pct"].min()
+            table.loc[i, "host_idle_rerata_pct"] = round(part["host_idle_pct"].mean(), 2)
+            table.loc[i, "qemu_cpu_maks_pct"] = part["qemu_cpu_pct"].max()
+            table.loc[i, "qemu_cpu_rerata_pct"] = round(part["qemu_cpu_pct"].mean(), 2)
+            table.loc[i, "mem_tersedia_min_mb"] = part["mem_tersedia_mb"].min()
+            table.loc[i, "sampel_host"] = len(part)
+        table.to_csv(out / "pilot1_capacity.csv", index=False)
+        return 0
+    if args.pemecah_seri:
+        versions = []
+        for seed in ("0", "1", "12345"):
+            env = dict(os.environ, PYTHONHASHSEED=seed)
+            versions.append(subprocess.check_output(
+                [sys.executable, str(ROOT / "cli.py"), "--config-dir", args.config_dir, "pilot", "--nomor", "1",
+                 "--pemecah-seri-cetak", "--topo", *args.topo], env=env, text=True))
+        import io
+
+        import networkx
+
+        table = pd.read_csv(io.StringIO(versions[0]))
+        table["stabil_3_kali"] = len(set(versions)) == 1
+        table["versi_networkx"] = networkx.__version__
+        table.to_csv(out / "pilot1_tiebreak.csv", index=False)
+        print(f"baris {len(table)}, stabil {len(set(versions)) == 1}, networkx {networkx.__version__}")
+        return 0
+    try:
+        runner.run_pilot1(cfg, args.topo, args.kapasitas)
+    finally:
+        export.give_back_to_sudo_user(out)
+    return 0
+
+
 def cmd_run(args):
     cfg = runner.load_config(args.config_dir)
     scenario_ids = None if args.all else args.scenario
@@ -192,7 +243,16 @@ def main():
 
     sub.add_parser("analyze", help="hitung metrik Bab 3.8").set_defaults(func=cmd_analyze)
 
-    for name, stage in (("pilot", "Tahap 4"), ("freeze", "Tahap 5"), ("validate", "Tahap 6"), ("demo", "Tahap 9")):
+    pilot = sub.add_parser("pilot", help="uji pendahuluan")
+    pilot.add_argument("--nomor", type=int, required=True)
+    pilot.add_argument("--topo", nargs="+", default=["A", "B"])
+    pilot.add_argument("--kapasitas", nargs="+", type=float, default=[10, 50, 100])
+    pilot.add_argument("--pemecah-seri", action="store_true")
+    pilot.add_argument("--pemecah-seri-cetak", action="store_true", help=argparse.SUPPRESS)
+    pilot.add_argument("--gabung-host", help="log tools/host_monitor.py dari laptop")
+    pilot.set_defaults(func=cmd_pilot)
+
+    for name, stage in (("freeze", "Tahap 5"), ("validate", "Tahap 6"), ("demo", "Tahap 9")):
         placeholder = sub.add_parser(name, help=f"diimplementasikan pada {stage}")
         placeholder.add_argument("rest", nargs=argparse.REMAINDER)
         placeholder.set_defaults(func=not_yet(stage))

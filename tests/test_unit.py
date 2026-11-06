@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from wcll import analysis, export, failure, forwarding, measurement, topology, traffic  # noqa: E402
+from wcll import analysis, export, failure, forwarding, measurement, runner, topology, traffic  # noqa: E402
 
 
 def triangle():
@@ -213,6 +213,16 @@ class TrafficTest(unittest.TestCase):
             path.unlink()
         self.assertAlmostEqual(result["bps"], 2e6)
         self.assertEqual(result["loss_pct"], 12.5)
+
+
+class PilotTest(unittest.TestCase):
+    def test_parse_mpstat(self):
+        text = ("Linux 5.15 (mininet-lab) 11/06/26 _x86_64_ (2 CPU)\n\n"
+                "04:00:00 CPU %usr %nice %sys %iowait %irq %soft %steal %guest %gnice %idle\n"
+                "04:00:01 all 10.00 0.00 5.00 0.00 0.00 1.00 2.50 0.00 0.00 81.50\n"
+                "04:00:02 all 20.00 0.00 5.00 0.00 0.00 1.00 0.00 0.00 0.00 74.00\n"
+                "Average: all 15.00 0.00 5.00 0.00 0.00 1.00 1.25 0.00 0.00 77.75\n")
+        self.assertEqual(runner.parse_mpstat(text), [(81.5, 2.5), (74.0, 0.0)])
 
 
 class SchemaTest(unittest.TestCase):

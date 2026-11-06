@@ -217,6 +217,172 @@ def run_one(cfg, scenario, level, repetition, run_id, commit, note=""):
     return {"run_id": run_id, "error": error, "durasi_s": end - start, "catatan": notes}
 
 
+def parse_mpstat(text):
+    """(idle, steal) per detik; baris Average diabaikan."""
+    samples = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 12 and parts[1] == "all" and not parts[0].startswith("Average"):
+            samples.append((float(parts[-1]), float(parts[8])))
+    return samples
+
+
+def tiebreak_rows(cfg, topologies):
+    """OD dengan lebih dari satu jalur terpendek pada setiap G tanpa F_s, k = 0, 1, 2."""
+    import itertools
+
+    import networkx as nx
+
+    rows = []
+    for name in topologies:
+        td = cfg.topo(name)
+        for k in (0, 1, 2):
+            for combo in itertools.combinations(td.links, k):
+                failed = [(a, b) for a, b, _ in combo]
+                active = td.graph()
+                active.remove_edges_from(failed)
+                paths, _ = forwarding.compute_paths(td, failed, cfg.od_pairs)
+                for od in cfg.od_pairs:
+                    if od["id"] not in paths:
+                        continue
+                    a, b = td.hosts[od["src"]], td.hosts[od["dst"]]
+                    options = sorted("-".join(p) for p in nx.all_shortest_paths(active, a, b, weight="weight"))
+                    if len(options) > 1:
+                        rows.append({"topologi": name, "k": k, "tautan_gagal": ";".join(f"{x}-{y}" for x, y in failed),
+                                     "pasangan_od": od["id"], "jumlah_jalur_terpendek": len(options),
+                                     "jalur_terpilih": "-".join(paths[od["id"]]), "semua_jalur": " | ".join(options)})
+    return rows
+
+
+def pilot1_case(cfg, td, capacity, ods, rate_mbps, label, window_s, raw_dir, cpu_log, commit):
+    """Satu kasus Pilot 1. Nilai durasi di sini khusus pilot ini, bukan parameter final."""
+    import pandas as pd
+
+    from wcll import analysis
+
+    td.capacity_mbps = capacity
+    case = f"{td.name}_C{capacity:g}_{label}"
+    log_dir = raw_dir / case
+    log_dir.mkdir(parents=True, exist_ok=True)
+    row = {"kasus": case, "topologi": td.name, "C_e_mbps": capacity, "uji": label, "jumlah_od": len(ods),
+           "laju_per_od_mbps": rate_mbps, "commit_kode": commit, "galat": ""}
+    t_start = time.time()
+    mn_cleanup()
+    net = None
+    try:
+        net = topology.build_network(td)
+        ports = topology.port_map(td, net)
+        topology.assert_secure(td)
+        row["startup_s"] = round(time.time() - t_start, 2)
+        probe = ports["links"][0]["iface_a"]
+        row["tc_kelas_antar_switch"] = subprocess.run(
+            ["tc", "class", "show", "dev", probe], capture_output=True, text=True).stdout.strip()[:70]
+        host_iface = next(iter(ports["hosts"].values()))["iface"]
+        row["qdisc_host_switch"] = subprocess.run(
+            ["tc", "qdisc", "show", "dev", host_iface], capture_output=True, text=True).stdout.strip()[:40]
+        time.sleep(5)
+        paths, lost = forwarding.compute_paths(td, [], ods)
+        flows = forwarding.build_flows(td, ports, ods, paths)
+        forwarding.install_flows(td, flows)
+        forwarding.verify_flows(td, flows)
+        row["r_od_graf_pct"] = (len(ods) - len(lost)) / len(ods) * 100
+        ok = 0
+        for od in ods:
+            reply = net[od["src"]].cmd(f"ping -c 2 -W 2 {td.host_ip(od['dst'])}")
+            ok += " 0% packet loss" in reply
+        row["r_od_ping_pct"] = ok / len(ods) * 100
+
+        cfg_case = {"base_port": cfg.traffic.get("base_port", 5201), "laju_mbps": {label: rate_mbps}}
+        run = traffic.TrafficRun(net, td, cfg_case, label, log_dir, case)
+        run.start(ods, set(paths), 5 + window_s + CLIENT_MARGIN_S)
+        time.sleep(5)
+        row["t_mulai_jendela"] = time.time()
+        mpstat = subprocess.Popen(["mpstat", "1", str(window_s)], stdout=subprocess.PIPE, text=True,
+                                  env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"})
+        samples = measurement.run_window(td.switches, ports, case, case, window_s, 1)
+        row["t_akhir_jendela"] = time.time()
+        output = mpstat.communicate()[0]
+        forced = run.stop()
+        time.sleep(2)
+        endpoints, problems = run.results(ods)
+        row["galat"] = "; ".join(problems + ([f"dihentikan paksa {forced}"] if forced else []))
+        export.append_rows(raw_dir, "link_counter_raw.csv", samples)
+        export.append_rows(raw_dir, "traffic_endpoints.csv", endpoints)
+        with open(cpu_log, "a") as fh:
+            fh.write(f"=== {case}\n{output}\n")
+        cpu = parse_mpstat(output)
+        row["vm_idle_min_pct"] = min(c[0] for c in cpu)
+        row["vm_idle_rerata_pct"] = round(sum(c[0] for c in cpu) / len(cpu), 2)
+        row["vm_steal_maks_pct"] = max(c[1] for c in cpu)
+
+        frame = pd.DataFrame(samples)
+        for col in ("timestamp", "tx_bytes_a", "tx_bytes_b", "tx_dropped_a", "tx_dropped_b"):
+            frame[col] = pd.to_numeric(frame[col])
+        util = analysis.utilization_from_counters(frame, {case: capacity * 1e6})
+        top = util.loc[util["utilisasi_pct"].idxmax()]
+        row["arah_tertinggi"] = top["arah"]
+        row["bitrate_tertinggi_mbps"] = round(top["bitrate_bps"] / 1e6, 4)
+        row["utilisasi_tertinggi_pct"] = round(top["utilisasi_pct"], 3)
+        got = pd.DataFrame(endpoints)
+        row["diterima_total_mbps"] = round(pd.to_numeric(got["laju_diterima_bps"]).sum() / 1e6, 3)
+        row["diminta_total_mbps"] = round(rate_mbps * len(ods), 3)
+        row["loss_maks_pct"] = pd.to_numeric(got["loss_pct"]).max()
+        ordered = frame.sort_values("timestamp")
+        last, first = ordered.groupby("link_id").last(), ordered.groupby("link_id").first()
+        row["tx_dropped_ovs"] = int((last["tx_dropped_a"] - first["tx_dropped_a"]
+                                     + last["tx_dropped_b"] - first["tx_dropped_b"]).sum())
+        qdisc = []
+        for link in ports["links"]:
+            for iface in (link["iface_a"], link["iface_b"]):
+                qdisc.append(f"== {iface}\n" + subprocess.run(["tc", "-s", "qdisc", "show", "dev", iface],
+                                                              capture_output=True, text=True).stdout)
+        (log_dir / "tc_qdisc.txt").write_text("\n".join(qdisc))
+    except Exception as exc:
+        row["galat"] = f"{type(exc).__name__}: {exc}"
+    finally:
+        t_cleanup = time.time()
+        if net is not None:
+            try:
+                net.stop()
+            except Exception as exc:
+                row["galat"] += f" | cleanup: {exc}"
+        mn_cleanup()
+        row["cleanup_s"] = round(time.time() - t_cleanup, 2)
+    return row
+
+
+def run_pilot1(cfg, topologies, capacities, window_s=30):
+    import pandas as pd
+
+    commit, dirty = git_commit()
+    if dirty:
+        raise SystemExit("Kode atau konfigurasi belum di-commit; Pilot 1 ditolak.")
+    out = cfg.data_dir / "pilot"
+    raw_dir = out / "pilot1_raw"
+    if raw_dir.exists():
+        raise SystemExit(f"{raw_dir} sudah ada; data pilot tidak ditimpa.")
+    raw_dir.mkdir(parents=True)
+    cpu_log = out / "pilot1_cpu.log"
+    unit = {od["id"]: 1 for od in cfg.od_pairs}
+    n_max = 0
+    for name in topologies:
+        paths, _ = forwarding.compute_paths(cfg.topo(name), [], cfg.od_pairs)
+        n_max = max(n_max, int(max(traffic.demanded_load(paths, unit).values())))
+    single = [od for od in cfg.od_pairs if od["id"] == "OD-7"]
+    target = cfg.traffic["target_wcll_pct"]["tinggi"]
+    rows = []
+    for capacity in capacities:
+        for name in topologies:
+            for label, ods, rate in (("aliran_tunggal", single, capacity * 1.05),
+                                     ("trafik_tinggi", cfg.od_pairs, traffic.rate_for_target(target, capacity, n_max))):
+                row = pilot1_case(cfg, cfg.topo(name), capacity, ods, rate, label, window_s, raw_dir, cpu_log, commit)
+                rows.append(row)
+                print({k: row.get(k) for k in ("kasus", "utilisasi_tertinggi_pct", "vm_idle_min_pct", "loss_maks_pct",
+                                               "r_od_ping_pct", "galat")}, flush=True)
+                pd.DataFrame(rows).to_csv(out / "pilot1_capacity.csv", index=False)
+    return rows
+
+
 def run_matrix(cfg, scenario_ids=None, levels=None, repetitions=None, allow_dirty=False):
     scenarios = load_scenarios(cfg)
     if scenario_ids:
