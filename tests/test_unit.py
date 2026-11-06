@@ -1,4 +1,5 @@
 """Uji tanpa root. Angka harapan dihitung tangan."""
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -6,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from wcll import analysis, export, failure, forwarding, measurement, topology  # noqa: E402
+from wcll import analysis, export, failure, forwarding, measurement, topology, traffic  # noqa: E402
 
 
 def triangle():
@@ -155,6 +156,22 @@ class AnalysisTest(unittest.TestCase):
         clf = analysis.clf_table(pd.DataFrame(rows), 0.0).set_index("link_id")
         self.assertEqual(clf.loc["e1", "clf"], 1.0)
         self.assertEqual(clf.loc["e2", "clf"], 0.5)
+
+
+class TrafficTest(unittest.TestCase):
+    def test_receiver_rate_from_intervals_when_end_sum_is_zero(self):
+        # Bentuk JSON penerima iperf3 3.9: end.sum.bytes = 0. 2 s, 500 kB -> 2 Mbit/s.
+        data = {"intervals": [{"sum": {"start": 0, "end": 1, "bytes": 250000}},
+                              {"sum": {"start": 1, "end": 2, "bytes": 250000}}],
+                "end": {"sum": {"bytes": 0, "bits_per_second": 0, "lost_percent": 12.5}}}
+        path = Path(__file__).parent / "_r.json"
+        path.write_text(json.dumps(data))
+        try:
+            result = traffic.parse_receiver(path)
+        finally:
+            path.unlink()
+        self.assertAlmostEqual(result["bps"], 2e6)
+        self.assertEqual(result["loss_pct"], 12.5)
 
 
 class SchemaTest(unittest.TestCase):

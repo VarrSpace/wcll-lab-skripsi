@@ -45,8 +45,11 @@ def cmd_analyze(args):
         raise SystemExit("Masih TODO: " + ", ".join(missing))
     scenarios = runner.load_scenarios(cfg)
     capacities = {name: cfg.topo(name).capacity_bps() for name in {s["topologi"] for s in scenarios}}
-    result = analysis.analyze(cfg.raw_dir(), cfg.processed_dir(), capacities, cfg.params["kisi_theta_pct"],
-                              cfg.params["toleransi_seri_pct"])
+    try:
+        result = analysis.analyze(cfg.raw_dir(), cfg.processed_dir(), capacities, cfg.params["kisi_theta_pct"],
+                                  cfg.params["toleransi_seri_pct"])
+    finally:
+        export.give_back_to_sudo_user(cfg.processed_dir())
     print(f"Run dianalisis: {result['run_dianalisis']}, run gagal dilewati: {result['run_gagal_dilewati']}")
     print(result["base"].to_string(index=False))
     return 0

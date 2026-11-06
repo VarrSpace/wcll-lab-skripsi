@@ -90,10 +90,20 @@ class TrafficRun:
 
 
 def parse_receiver(path):
-    """Laju diterima dan loss dari JSON sisi penerima."""
+    """Laju diterima dan loss dari JSON sisi penerima.
+
+    Pada iperf3 3.9, end.sum.bytes di sisi penerima selalu 0 untuk UDP, sehingga
+    laju dihitung dari deret interval. Loss diambil dari end.sum.
+    """
     with open(path) as fh:
         data = json.load(fh)
     if "error" in data:
         raise ValueError(data["error"])
-    summary = data["end"]["sum"]
-    return {"bps": float(summary["bits_per_second"]), "loss_pct": float(summary["lost_percent"])}
+    intervals = [i["sum"] for i in data["intervals"]]
+    if not intervals:
+        raise ValueError("JSON penerima tanpa interval")
+    elapsed = intervals[-1]["end"] - intervals[0]["start"]
+    if elapsed <= 0:
+        raise ValueError("durasi penerimaan nol")
+    received = sum(i["bytes"] for i in intervals)
+    return {"bps": 8 * received / elapsed, "loss_pct": float(data["end"]["sum"]["lost_percent"])}

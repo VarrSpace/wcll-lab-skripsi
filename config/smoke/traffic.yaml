@@ -5,3 +5,4 @@ pasangan_od:
   - {id: OD-3, src: h1, dst: h3}
 laju_mbps:
   rendah: 1
+  uji_lebih: 12   # sengaja di atas C_e = 10 untuk uji pembacaan loss

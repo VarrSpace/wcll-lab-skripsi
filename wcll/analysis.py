@@ -64,7 +64,7 @@ def run_summary(utilization, metadata, grid, tolerance):
 
 
 def instance_table(summary, reachability, metadata):
-    """Persamaan (3.1), CoV (3.4), dan DeltaWCLL per failure instance."""
+    """Persamaan (3.1), CoV (3.4), dan dDeltaWCLL per failure instance."""
     merged = summary.merge(reachability[["run_id", "r_od_pct"]], on="run_id")
     keys = ["topologi", "scenario_id", "k", "tingkat_trafik"]
     grouped = merged.groupby(keys)["wcll_pct"]
