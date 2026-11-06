@@ -1,0 +1,12 @@
+# UJI ASAP Tahap 1. Bukan nilai pilot; hasilnya tidak boleh dipakai untuk skripsi.
+# Data tersimpan di data/smoke dan tidak masuk git.
+smoke: true
+stabilisasi_s: 5
+warmup_s: 2
+jendela_s: 10
+interval_sampling_s: 1
+jeda_pasca_trafik_s: 2
+repetisi: 2
+kisi_theta_pct: [15, 50]
+toleransi_seri_pct: 0.0
+seed: 0

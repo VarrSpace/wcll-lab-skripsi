@@ -1,0 +1,7 @@
+base_port: 5201
+pasangan_od:
+  - {id: OD-1, src: h1, dst: h2}
+  - {id: OD-2, src: h2, dst: h1}
+  - {id: OD-3, src: h1, dst: h3}
+laju_mbps:
+  rendah: 1

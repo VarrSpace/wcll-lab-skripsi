@@ -1,0 +1,6 @@
+# Diisi pada Tahap 2. Kapasitas C_e dari Pilot 1.
+name: A
+capacity_mbps: TODO
+switches: []
+hosts: {}
+links: []

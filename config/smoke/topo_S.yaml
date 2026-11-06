@@ -1,0 +1,9 @@
+# Segitiga 3 switch hanya untuk uji asap.
+name: S
+capacity_mbps: 10
+switches: [s1, s2, s3]
+hosts: {h1: s1, h2: s2, h3: s3}
+links:
+  - {a: s1, b: s2, weight: 1}
+  - {a: s2, b: s3, weight: 1}
+  - {a: s1, b: s3, weight: 1}

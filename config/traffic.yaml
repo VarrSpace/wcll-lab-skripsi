@@ -1,0 +1,7 @@
+# Diisi pada Tahap 3. Laju per taraf dari Pilot 2.
+base_port: 5201
+pasangan_od: []
+laju_mbps:
+  rendah: TODO
+  sedang: TODO
+  tinggi: TODO

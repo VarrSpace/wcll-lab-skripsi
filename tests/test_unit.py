@@ -1,0 +1,173 @@
+"""Uji tanpa root. Angka harapan dihitung tangan."""
+import sys
+import unittest
+from pathlib import Path
+
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from wcll import analysis, export, failure, forwarding, measurement, topology  # noqa: E402
+
+
+def triangle():
+    return topology.TopologyDef("T", 10, ["s1", "s2", "s3"], {"h1": "s1", "h2": "s2", "h3": "s3"},
+                                [("s1", "s2", 1), ("s2", "s3", 1), ("s1", "s3", 1)])
+
+
+class GraphTest(unittest.TestCase):
+    def test_triangle_all_links_in_min_cuts(self):
+        lam, cuts, members = topology.min_cut_union(triangle().graph())
+        self.assertEqual(lam, 2)
+        self.assertEqual(len(cuts), 3)
+        self.assertEqual(members, {"s1-s2", "s2-s3", "s1-s3"})
+
+    def test_lambda_one_equals_bridges(self):
+        td = topology.TopologyDef("T", 10, ["s1", "s2", "s3", "s4"], {},
+                                  [("s1", "s2", 1), ("s2", "s3", 1), ("s1", "s3", 1), ("s3", "s4", 1)])
+        lam, _, members = topology.min_cut_union(td.graph())
+        self.assertEqual(lam, 1)
+        self.assertEqual(members, topology.bridges(td.graph()))
+        self.assertEqual(members, {"s3-s4"})
+
+    def test_all_cuts_not_only_one(self):
+        # Dua siklus berbagi s1: ada lebih dari satu potongan minimum di tempat berbeda.
+        td = topology.TopologyDef("T", 10, ["s1", "s2", "s3", "s4", "s5"], {},
+                                  [("s1", "s2", 1), ("s2", "s3", 1), ("s1", "s3", 1),
+                                   ("s1", "s4", 1), ("s4", "s5", 1), ("s1", "s5", 1)])
+        _, _, members = topology.min_cut_union(td.graph())
+        self.assertEqual(len(members), 6)
+
+    def test_weight_other_than_one_rejected(self):
+        path = Path(__file__).parent / "_w.yaml"
+        path.write_text("name: T\nswitches: [s1, s2]\nhosts: {}\nlinks:\n  - {a: s1, b: s2, weight: 2}\n")
+        try:
+            with self.assertRaises(ValueError):
+                topology.TopologyDef.load(path)
+        finally:
+            path.unlink()
+
+
+class ForwardingTest(unittest.TestCase):
+    OD = [{"id": "OD-1", "src": "h1", "dst": "h2"}, {"id": "OD-2", "src": "h2", "dst": "h1"},
+          {"id": "OD-3", "src": "h1", "dst": "h3"}]
+    PORTS = {
+        "links": [
+            {"link_id": "s1-s2", "endpoint_a": "s1", "endpoint_b": "s2", "ovs_port_a": 2, "ovs_port_b": 2},
+            {"link_id": "s2-s3", "endpoint_a": "s2", "endpoint_b": "s3", "ovs_port_a": 3, "ovs_port_b": 2},
+            {"link_id": "s1-s3", "endpoint_a": "s1", "endpoint_b": "s3", "ovs_port_a": 3, "ovs_port_b": 3},
+        ],
+        "hosts": {h: {"switch": s, "ovs_port": 1} for h, s in (("h1", "s1"), ("h2", "s2"), ("h3", "s3"))},
+    }
+
+    def test_reroute_after_failure(self):
+        paths, lost = forwarding.compute_paths(triangle(), [("s1", "s2")], self.OD)
+        self.assertEqual(paths["OD-1"], ["s1", "s3", "s2"])
+        self.assertEqual(paths["OD-2"], ["s2", "s3", "s1"])
+        self.assertEqual(lost, [])
+
+    def test_disconnected_od_is_not_forced(self):
+        paths, lost = forwarding.compute_paths(triangle(), [("s1", "s3"), ("s2", "s3")], self.OD)
+        self.assertEqual(lost, ["OD-3"])
+        self.assertNotIn("OD-3", paths)
+        self.assertEqual(paths["OD-1"], ["s1", "s2"])
+
+    def test_opposite_od_share_path_and_flows_both_ways(self):
+        paths, _ = forwarding.compute_paths(triangle(), [], self.OD)
+        flows = forwarding.build_flows(triangle(), self.PORTS, self.OD[:2], paths)
+        self.assertEqual(flows, sorted([
+            ("s1", 1, "10.0.0.1", "10.0.0.2", 2), ("s2", 2, "10.0.0.1", "10.0.0.2", 1),
+            ("s2", 1, "10.0.0.2", "10.0.0.1", 2), ("s1", 2, "10.0.0.2", "10.0.0.1", 1),
+        ]))
+
+    def test_parse_dump_flows(self):
+        text = (" cookie=0x0, duration=1.2s, table=0, n_packets=0, n_bytes=0, "
+                "priority=100,ip,in_port=1,nw_src=10.0.0.1,nw_dst=10.0.0.2 actions=output:2\n")
+        self.assertEqual(forwarding.parse_dump_flows("s1", text), {("s1", 1, "10.0.0.1", "10.0.0.2", 2)})
+
+
+class MeasurementTest(unittest.TestCase):
+    def test_parse_dump_ports(self):
+        text = ("OFPST_PORT reply (OF1.3) (xid=0x2): 3 ports\n"
+                "  port LOCAL: rx pkts=0, bytes=0, drop=7, errs=0, frame=0, over=0, crc=0\n"
+                "           tx pkts=0, bytes=0, drop=0, errs=0, coll=0\n"
+                "           duration=5.1s\n"
+                "  port  1: rx pkts=5, bytes=500, drop=0, errs=0, frame=0, over=0, crc=0\n"
+                "           tx pkts=6, bytes=600, drop=1, errs=0, coll=0\n"
+                "           duration=5.1s\n"
+                "  port  2: rx pkts=7, bytes=700, drop=0, errs=0, frame=?, over=?, crc=?\n"
+                "           tx pkts=8, bytes=800, drop=2, errs=?, coll=?\n")
+        stats = measurement.parse_dump_ports(text)
+        self.assertEqual(set(stats), {1, 2})
+        self.assertEqual(stats[1], {"tx_bytes": 600, "rx_bytes": 500, "tx_dropped": 1})
+        self.assertEqual(stats[2], {"tx_bytes": 800, "rx_bytes": 700, "tx_dropped": 2})
+
+
+def counter_row(run, link, ts, tx_a, tx_b):
+    a, b = link.split("-")
+    return {"timestamp": ts, "run_id": run, "scenario_id": "x", "link_id": link, "endpoint_a": a, "endpoint_b": b,
+            "tx_bytes_a": tx_a, "tx_bytes_b": tx_b}
+
+
+class AnalysisTest(unittest.TestCase):
+    def test_utilization_direction_and_link_max(self):
+        # 10 s, s1->s2: 12,5 MB = 10 Mbit/s = 10% dari 100 Mbit/s; s2->s1: 2,5 MB = 2%.
+        counters = pd.DataFrame([counter_row("r", "s1-s2", 100.0, 0, 0), counter_row("r", "s1-s2", 105.0, 1, 1),
+                                 counter_row("r", "s1-s2", 110.0, 12_500_000, 2_500_000)])
+        util = analysis.utilization_from_counters(counters, {"r": 100e6}).set_index("arah")
+        self.assertAlmostEqual(util.loc["s1->s2", "bitrate_bps"], 10e6)
+        self.assertAlmostEqual(util.loc["s1->s2", "utilisasi_pct"], 10.0)
+        self.assertAlmostEqual(util.loc["s2->s1", "utilisasi_pct"], 2.0)
+        self.assertAlmostEqual(util.loc["s2->s1", "utilisasi_link_pct"], 10.0)
+
+    def test_three_level_aggregation(self):
+        def s(run, sc, k, wcll):
+            return {"run_id": run, "scenario_id": sc, "topologi": "A", "k": k, "tingkat_trafik": "rendah",
+                    "wcll_pct": wcll}
+        summary = pd.DataFrame([s("b1", "A-k0", 0, 20), s("b2", "A-k0", 0, 22), s("b3", "A-k0", 0, 90),
+                                s("i1", "A-k1-01", 1, 30), s("i2", "A-k1-01", 1, 40), s("i3", "A-k1-01", 1, 50),
+                                s("j1", "A-k1-02", 1, 60), s("j2", "A-k1-02", 1, 70), s("j3", "A-k1-02", 1, 80)])
+        reach = pd.DataFrame({"run_id": summary["run_id"],
+                              "r_od_pct": [100, 100, 100, 100, 100, 100, 50, 50, 50]})
+        inst = analysis.instance_table(summary, reach, None).set_index("scenario_id")
+        self.assertEqual(inst.loc["A-k0", "wcll_pct"], 22)  # median, bukan rerata 44
+        self.assertEqual(inst.loc["A-k1-01", "wcll_pct"], 40)
+        self.assertEqual(inst.loc["A-k1-02", "delta_wcll_pct"], 48)  # 70 - 22
+        base = analysis.base_condition_table(inst.reset_index())
+        row = base[base["k"] == 1].iloc[0]
+        self.assertEqual(row["wcll_pct"], 70)  # maksimum antar-instance
+        self.assertEqual(row["scenario_wcll"], "A-k1-02")
+        self.assertEqual(row["r_od_scenario_wcll_pct"], 50)
+        self.assertEqual(row["delta_wcll_pct"], 48)
+        topo = analysis.topology_table(base).iloc[0]
+        self.assertEqual(topo["wcll_t_pct"], 70)
+
+    def test_n_theta_is_strictly_above(self):
+        values = pd.Series({"e1": 33.0, "e2": 34.0, "e3": 90.0})
+        self.assertEqual(analysis.format_n_theta(values, [33, 90]), "33=2;90=0")
+
+    def test_clf_counts_ties_and_excludes_baseline(self):
+        rows = []
+        for sc, k, u1, u2 in (("A-k0", 0, 99, 1), ("A-k1-01", 1, 50, 50), ("A-k1-02", 1, 70, 10)):
+            rows += [{"topologi": "A", "scenario_id": sc, "k": k, "tingkat_trafik": "rendah", "link_id": "e1",
+                      "utilisasi_link_pct": u1},
+                     {"topologi": "A", "scenario_id": sc, "k": k, "tingkat_trafik": "rendah", "link_id": "e2",
+                      "utilisasi_link_pct": u2}]
+        clf = analysis.clf_table(pd.DataFrame(rows), 0.0).set_index("link_id")
+        self.assertEqual(clf.loc["e1", "clf"], 1.0)
+        self.assertEqual(clf.loc["e2", "clf"], 0.5)
+
+
+class SchemaTest(unittest.TestCase):
+    def test_seven_files_of_table_3_9(self):
+        self.assertEqual(len(export.SCHEMA), 7)
+        self.assertEqual(export.SCHEMA["wcll_summary.csv"],
+                         ["run_id", "scenario_id", "topologi", "k", "tingkat_trafik", "wcll_pct", "link_wcll",
+                          "delta_wcll_pct", "jumlah_pelanggaran_ambang"])
+
+    def test_parse_failed_links(self):
+        self.assertEqual(failure.parse_failed_links("s1-s2;s3-s4"), [("s1", "s2"), ("s3", "s4")])
+        self.assertEqual(failure.parse_failed_links("–"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

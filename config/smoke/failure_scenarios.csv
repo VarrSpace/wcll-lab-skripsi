@@ -1,0 +1,4 @@
+scenario_id,topologi,k,tautan_gagal,kelas_pemilihan,alasan,seed,tanggal_dibekukan
+S-k0,S,0,–,–,Baseline uji asap,–,–
+S-k1-01,S,1,s1-s2,uji,Redistribusi uji asap,0,–
+S-k2-01,S,2,s1-s3;s2-s3,uji,Memutus h3 pada uji asap,0,–
