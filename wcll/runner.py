@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 CLIENT_MARGIN_S = 3  # trafik harus tetap berjalan sampai jendela pengukuran selesai
 # Pengaman fidelity. Run sehat pada linimasa final minimal 99,90%; saat CPU laptop terganggu 99,72% dan 74%.
 MIN_RECEIVED_PCT = 99.8
+# Simpangan utilisasi terukur terhadap yang dihitung dari jalur, untuk beban di bawah C_e. Lihat demand_deviation.
+MAX_DEVIATION_POINTS = 0.1
 
 
 def find_todos(obj, prefix=""):
@@ -123,6 +125,30 @@ def lowest_received_pct(endpoint_rows):
     return min(ratios) if ratios else None
 
 
+def demand_deviation(samples, paths, rate_mbps, capacity_mbps, header_ratio):
+    """Simpangan terbesar (poin) utilisasi per arah terhadap n x laju x rasio header / C_e, pada arah yang terpakai.
+
+    Hanya bermakna saat beban diminta di bawah C_e. Mendeteksi VM yang kekurangan CPU; bukan ukuran hasil.
+    """
+    load = traffic.demanded_load(paths, {od: 1 for od in paths})
+    first, last = {}, {}
+    for row in sorted(samples, key=lambda r: float(r["timestamp"])):
+        first.setdefault(row["link_id"], row)
+        last[row["link_id"]] = row
+    worst = 0.0
+    for link, start in first.items():
+        end = last[link]
+        elapsed = float(end["timestamp"]) - float(start["timestamp"])
+        for side, src, dst in (("a", start["endpoint_a"], start["endpoint_b"]), ("b", start["endpoint_b"], start["endpoint_a"])):
+            if (src, dst) not in load:
+                continue
+            bits = 8 * (float(end[f"tx_bytes_{side}"]) - float(start[f"tx_bytes_{side}"]))
+            measured = bits / elapsed / (capacity_mbps * 1e6) * 100
+            expected = load[(src, dst)] * rate_mbps * header_ratio / capacity_mbps * 100
+            worst = max(worst, abs(measured - expected))
+    return worst
+
+
 def run_one(cfg, scenario, level, repetition, run_id, commit, note=""):
     params = cfg.params
     td = cfg.topo(scenario["topologi"])
@@ -188,6 +214,11 @@ def run_one(cfg, scenario, level, repetition, run_id, commit, note=""):
         low = lowest_received_pct(endpoint_rows)
         if low is not None and low < MIN_RECEIVED_PCT:
             notes.append(f"PERIKSA: laju diterima minimum {low:.2f}% di bawah {MIN_RECEIVED_PCT}%")
+        if paths and samples:
+            off = demand_deviation(samples, paths, traffic_run.bps / 1e6, float(td.capacity_mbps),
+                                   float(params.get("rasio_counter_iperf", 1.029)))
+            if off > MAX_DEVIATION_POINTS:
+                notes.append(f"PERIKSA: simpangan utilisasi {off:.3f} poin di atas {MAX_DEVIATION_POINTS}")
     except Exception as exc:  # run gagal tetap dicatat, tidak dihapus
         error = f"{type(exc).__name__}: {exc}"
         if traffic_run is not None:
@@ -880,13 +911,19 @@ def validate_scenario(cfg, td, scenario, evidence, commit):
             items.append((f"R_OD graf cocok ping ({sid})", ok, f"R_OD {r_od:g}%, ping {reply_ok}/{tested}",
                           f"reachability_{sid}.csv"))
 
-        cfg_case = {"base_port": cfg.traffic.get("base_port", 5201), "laju_mbps": {"tinggi": cfg.traffic["laju_mbps"]["tinggi"]}}
+        rate = cfg.traffic["laju_mbps"]["tinggi"]
+        cfg_case = {"base_port": cfg.traffic.get("base_port", 5201), "laju_mbps": {"tinggi": rate}}
         log_dir = evidence / "traffic" / sid
         run = traffic.TrafficRun(net, td, cfg_case, "tinggi", log_dir, sid)
-        run.start(cfg.od_pairs, set(paths), 15)
-        time.sleep(3)
-        samples = measurement.run_window(td.switches, ports, sid, sid, 10, 1)
+        # Jendela final, karena batas pemetaan port berasal dari jendela 60 detik (Pilot 4).
+        run.start(cfg.od_pairs, set(paths), int(cfg.params["warmup_s"] + cfg.params["jendela_s"] + CLIENT_MARGIN_S))
+        time.sleep(cfg.params["warmup_s"])
+        samples = measurement.run_window(td.switches, ports, sid, sid, cfg.params["jendela_s"],
+                                         cfg.params["interval_sampling_s"])
         run.stop()
+        off = demand_deviation(samples, paths, rate, float(td.capacity_mbps), cfg.params["rasio_counter_iperf"])
+        items.append((f"Simpangan utilisasi ({sid})", off <= MAX_DEVIATION_POINTS,
+                      f"simpangan maksimum {off:.3f} poin (batas {MAX_DEVIATION_POINTS})", "link_counter_raw.csv"))
         export.append_rows(evidence, "link_counter_raw.csv", samples)
         frame = pd.DataFrame(samples).sort_values("timestamp")
         for col in ("tx_bytes_a", "tx_bytes_b", "rx_bytes_a", "rx_bytes_b"):
@@ -938,6 +975,7 @@ def validate_measurement(cfg, name, evidence, commit):
              ("trafik_tinggi", cfg.od_pairs, tinggi, ()),
              ("trafik_tinggi_k1", cfg.od_pairs, tinggi, (("s1", "s2"),))]
     rows, items = {}, []
+    failed_of = {label: failed for label, _, _, failed in cases}
     for label, ods, rate, failed in cases:
         rows[label] = pilot_case(cfg, cfg.topo(name), capacity, ods, rate, label, 30, raw_dir, cpu_log, commit, failed=failed)
     table = pd.DataFrame(rows.values())
@@ -963,18 +1001,28 @@ def validate_measurement(cfg, name, evidence, commit):
             row = rows[label]
             drops = parse_tc_dropped((raw_dir / row["kasus"] / "tc_qdisc.txt").read_text())
             total = sum(drops.values())
-            passed = row["utilisasi_tertinggi_pct"] <= 101
+            bound_ok = row["utilisasi_tertinggi_pct"] <= 101
+            recorded = total > 0 or row["tx_dropped_ovs"] > 0 or row["loss_maks_pct"] > 0
+            # Kriteria Tabel 3.10 ada dua: beban terbatas sekitar C_e, dan paket yang dibuang tercatat.
+            passed = bound_ok if recorded else ("SEBAGIAN" if bound_ok else False)
             detail = (f"terbawa {row['utilisasi_tertinggi_pct']:.2f}% pada {row['arah_tertinggi']}, diterima "
                       f"{row['diterima_total_mbps']:.2f} dari {row['diminta_total_mbps']:.2f} Mbit/s, loss iperf3 maks "
                       f"{row['loss_maks_pct']}%, tc dropped {total}, tx_dropped OVS {row['tx_dropped_ovs']}")
+            if not recorded:
+                detail += "; paket dibuang tidak tercatat"
             items.append((title, passed, detail, f"kasus/{row['kasus']}/tc_qdisc.txt"))
     for label in ("trafik_tinggi", "trafik_tinggi_k1"):
         if ok_row(label, ("vm_idle_min_pct",)):
             row = rows[label]
             received = row["rasio_diterima_min_pct"]
-            items.append((f"Fidelity CPU VM ({label})", row["vm_idle_min_pct"] > 0 and received >= MIN_RECEIVED_PCT,
-                          f"idle VM minimum {row['vm_idle_min_pct']}%, laju diterima minimum {received}%, "
-                          f"WCLL {row['utilisasi_tertinggi_pct']}%", "cpu_validasi.log"))
+            paths, _ = forwarding.compute_paths(td, list(failed_of[label]), cfg.od_pairs)
+            n_peak = max(traffic.demanded_load(paths, {o: 1 for o in paths}).values())
+            expected = n_peak * tinggi * cfg.params["rasio_counter_iperf"] / capacity * 100
+            gap = abs(row["utilisasi_tertinggi_pct"] - expected)
+            items.append((f"Fidelity CPU VM ({label})",
+                          row["vm_idle_min_pct"] > 0 and received >= MIN_RECEIVED_PCT and gap <= MAX_DEVIATION_POINTS,
+                          f"idle VM minimum {row['vm_idle_min_pct']}%, laju diterima minimum {received}%, WCLL "
+                          f"{row['utilisasi_tertinggi_pct']}% (hitungan {expected:.3f}%, selisih {gap:.3f} poin)", "cpu_validasi.log"))
     return items
 
 
@@ -992,9 +1040,9 @@ def run_validation(cfg, topologies):
 
     def add(name, items):
         for title, passed, detail, files in items:
-            rows.append({"topologi": name, "butir": title, "status": "LULUS" if passed else "GAGAL", "angka": detail,
-                         "berkas": files})
-            print(f"{name} | {title} | {'LULUS' if passed else 'GAGAL'} | {detail}", flush=True)
+            status = passed if isinstance(passed, str) else ("LULUS" if passed else "GAGAL")
+            rows.append({"topologi": name, "butir": title, "status": status, "angka": detail, "berkas": files})
+            print(f"{name} | {title} | {status} | {detail}", flush=True)
         pd.DataFrame(rows).to_csv(evidence / "validation_items.csv", index=False)
 
     for name in topologies:

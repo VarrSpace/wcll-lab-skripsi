@@ -275,8 +275,9 @@ def cmd_validate(args):
         rows = runner.run_validation(cfg, args.topo)
     finally:
         export.give_back_to_sudo_user(ROOT / "evidence")
-    failed = [r for r in rows if r["status"] != "LULUS"]
-    print(f"Butir: {len(rows)}, gagal: {len(failed)}")
+    failed = [r for r in rows if r["status"] == "GAGAL"]
+    partial = [r for r in rows if r["status"] == "SEBAGIAN"]
+    print(f"Butir: {len(rows)}, gagal: {len(failed)}, sebagian: {len(partial)}")
     return 1 if failed else 0
 
 

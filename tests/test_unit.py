@@ -216,6 +216,19 @@ class TrafficTest(unittest.TestCase):
 
 
 class ValidationTest(unittest.TestCase):
+    def test_demand_deviation_by_hand(self):
+        # 10 s, satu aliran 10 Mbit/s, rasio 1 pada C_e 100: harapan 10%. Terukur 11 Mbit/s = 11%, simpangan 1 poin.
+        def sample(t, tx):
+            return {"timestamp": str(t), "link_id": "s1-s2", "endpoint_a": "s1", "endpoint_b": "s2",
+                    "tx_bytes_a": tx, "tx_bytes_b": 999999}
+        samples = [sample(0, 0), sample(10, 13_750_000)]
+        self.assertAlmostEqual(runner.demand_deviation(samples, {"OD": ["s1", "s2"]}, 10, 100, 1.0), 1.0)
+
+    def test_demand_deviation_ignores_unused_direction(self):
+        samples = [{"timestamp": str(t), "link_id": "s1-s2", "endpoint_a": "s1", "endpoint_b": "s2", "tx_bytes_a": 0,
+                    "tx_bytes_b": t * 1000} for t in (0, 10)]
+        self.assertEqual(runner.demand_deviation(samples, {}, 10, 100, 1.0), 0.0)
+
     def test_parse_ports_desc_and_down_markers(self):
         text = ("OFPST_PORT_DESC reply (OF1.3) (xid=0x2):\n"
                 " 1: addr:aa\n     config:     0\n     state:      LIVE\n"
