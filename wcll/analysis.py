@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from wcll import traffic
 from wcll.export import SCHEMA, write_table
 
 
@@ -163,11 +164,7 @@ def demanded_rows(paths_dir, metadata, endpoints, capacity_by_run):
         with open(Path(paths_dir) / f"{meta.run_id}.json") as fh:
             info = json.load(fh)
         demand = endpoints[endpoints["run_id"] == meta.run_id].set_index("pasangan_od")["laju_diminta_bps"]
-        totals = {}
-        for od_id, path in info["paths"].items():
-            for a, b in zip(path, path[1:]):
-                totals[(a, b)] = totals.get((a, b), 0.0) + float(demand[od_id])
-        for (a, b), value in sorted(totals.items()):
+        for (a, b), value in sorted(traffic.demanded_load(info["paths"], demand).items()):
             rows.append({"run_id": meta.run_id, "arah": f"{a}->{b}", "diminta_bps": value,
                          "utilisasi_diminta_pct": value / capacity_by_run[meta.run_id] * 100})
     return pd.DataFrame(rows, columns=["run_id", "arah", "diminta_bps", "utilisasi_diminta_pct"])

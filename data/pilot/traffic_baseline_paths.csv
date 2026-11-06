@@ -1,0 +1,17 @@
+topologi,pasangan_od,asal,tujuan,jalur,hop,jumlah_jalur_terpendek,jalur_saling_lepas
+A,OD-1,h5,h7,s5-s2-s1-s4-s7,4,2,1
+A,OD-2,h7,h5,s7-s4-s1-s2-s5,4,2,1
+A,OD-3,h6,h8,s6-s3-s2-s1-s8,4,2,1
+A,OD-4,h8,h6,s8-s1-s2-s3-s6,4,2,1
+A,OD-5,h5,h8,s5-s2-s1-s8,3,1,1
+A,OD-6,h6,h7,s6-s3-s4-s7,3,1,1
+A,OD-7,h1,h3,s1-s2-s3,2,2,2
+A,OD-8,h3,h1,s3-s2-s1,2,2,2
+B,OD-1,h5,h7,s5-s2-s1-s4-s7,4,4,2
+B,OD-2,h7,h5,s7-s4-s1-s2-s5,4,4,2
+B,OD-3,h6,h8,s6-s3-s2-s1-s8,4,4,2
+B,OD-4,h8,h6,s8-s1-s2-s3-s6,4,4,2
+B,OD-5,h5,h8,s5-s2-s1-s8,3,1,2
+B,OD-6,h6,h7,s6-s3-s4-s7,3,1,2
+B,OD-7,h1,h3,s1-s2-s3,2,2,2
+B,OD-8,h3,h1,s3-s2-s1,2,2,2

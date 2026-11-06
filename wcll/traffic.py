@@ -16,6 +16,20 @@ def rate_bps(traffic_cfg, level):
     return int(float(value) * 1e6)
 
 
+def demanded_load(paths, demand_bps):
+    """Beban diminta per arah tautan: jumlah laju OD yang jalurnya lewat arah itu."""
+    totals = {}
+    for od_id, path in paths.items():
+        for a, b in zip(path, path[1:]):
+            totals[(a, b)] = totals.get((a, b), 0.0) + float(demand_bps[od_id])
+    return totals
+
+
+def rate_for_target(target_pct, capacity_mbps, n_max):
+    """r = U_target x C_e / n_maks, dalam Mbit/s."""
+    return target_pct / 100 * capacity_mbps / n_max
+
+
 def od_port(traffic_cfg, index):
     return int(traffic_cfg.get("base_port", 5201)) + index
 

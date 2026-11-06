@@ -182,6 +182,24 @@ class AnalysisTest(unittest.TestCase):
 
 
 class TrafficTest(unittest.TestCase):
+    def test_demanded_load_is_per_direction(self):
+        paths = {"a": ["s1", "s2", "s3"], "b": ["s1", "s2"], "c": ["s2", "s1"]}
+        load = traffic.demanded_load(paths, {"a": 1, "b": 2, "c": 4})
+        self.assertEqual(load, {("s1", "s2"): 3.0, ("s2", "s3"): 1.0, ("s2", "s1"): 4.0})
+
+    def test_rate_formula_matches_guide_example(self):
+        # Contoh panduan: C_e = 10, n_maks = 3 -> 0,83 / 1,67 / 2,5 Mbit/s.
+        self.assertAlmostEqual(traffic.rate_for_target(25, 10, 3), 0.8333, places=3)
+        self.assertAlmostEqual(traffic.rate_for_target(75, 10, 3), 2.5)
+
+    def test_rate_still_todo_is_rejected(self):
+        with self.assertRaises(ValueError):
+            traffic.rate_bps({"laju_mbps": {"rendah": "TODO"}}, "rendah")
+
+    def test_ports_are_unique(self):
+        ports = [traffic.od_port({"base_port": 5201}, i) for i in range(8)]
+        self.assertEqual(len(set(ports)), 8)
+
     def test_receiver_rate_from_intervals_when_end_sum_is_zero(self):
         # Bentuk JSON penerima iperf3 3.9: end.sum.bytes = 0. 2 s, 500 kB -> 2 Mbit/s.
         data = {"intervals": [{"sum": {"start": 0, "end": 1, "bytes": 250000}},

@@ -1,6 +1,16 @@
-# Diisi pada Tahap 3. Laju per taraf dari Pilot 2.
+# Kandidat Tahap 3 untuk Pilot 2. Himpunan dan proporsi laju sama untuk A dan B.
+# Laju final = target x C_e / n_maks, ditetapkan setelah C_e diputuskan pada Pilot 1.
 base_port: 5201
-pasangan_od: []
+pasangan_od:
+  - {id: OD-1, src: h5, dst: h7}
+  - {id: OD-2, src: h7, dst: h5}
+  - {id: OD-3, src: h6, dst: h8}
+  - {id: OD-4, src: h8, dst: h6}
+  - {id: OD-5, src: h5, dst: h8}
+  - {id: OD-6, src: h6, dst: h7}
+  - {id: OD-7, src: h1, dst: h3}   # pasangan inti, disetujui agar kriteria 2 terpenuhi pada A
+  - {id: OD-8, src: h3, dst: h1}
+target_wcll_pct: {rendah: 25, sedang: 50, tinggi: 75}
 laju_mbps:
   rendah: TODO
   sedang: TODO

@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from wcll import analysis, export, forwarding, runner, topology
+from wcll import analysis, export, forwarding, runner, topology, traffic
 
 ROOT = Path(__file__).resolve().parent
 
@@ -55,6 +55,73 @@ def cmd_graph(args):
     pd.DataFrame(summary).to_csv(out / "graph_properties.csv", index=False)
     pd.DataFrame(per_pair).to_csv(out / "graph_disjoint_paths.csv", index=False)
     print(pd.DataFrame(summary).T.to_string(header=False))
+    return 0
+
+
+def cmd_traffic(args):
+    """Jalur baseline, n_maks, Tabel 3.4 per kandidat C_e, dan cek kumpulan tautan non-kritis."""
+    import itertools
+
+    import networkx as nx
+    import pandas as pd
+
+    cfg = runner.load_config(args.config_dir)
+    ods = cfg.od_pairs
+    unit = {od["id"]: 1 for od in ods}
+    path_rows, load_rows, n_max, worst = [], [], {}, []
+    for name in args.topo:
+        td = cfg.topo(name)
+        g = td.graph()
+        paths, lost = forwarding.compute_paths(td, [], ods)
+        if lost:
+            raise SystemExit(f"Topologi {name}: OD terputus pada k = 0: {lost}")
+        for od in ods:
+            a, b = td.hosts[od["src"]], td.hosts[od["dst"]]
+            if a == b:
+                raise SystemExit(f"{od['id']}: asal dan tujuan pada switch yang sama")
+            path_rows.append({"topologi": name, "pasangan_od": od["id"], "asal": od["src"], "tujuan": od["dst"],
+                              "jalur": "-".join(paths[od["id"]]), "hop": len(paths[od["id"]]) - 1,
+                              "jumlah_jalur_terpendek": len(list(nx.all_shortest_paths(g, a, b, weight="weight"))),
+                              "jalur_saling_lepas": len(list(nx.edge_disjoint_paths(g, a, b)))})
+        counts = traffic.demanded_load(paths, unit)
+        n_max[name] = int(max(counts.values()))
+        by_link = {}
+        for (a, b), n in sorted(counts.items()):
+            load_rows.append({"topologi": name, "arah": f"{a}->{b}", "jumlah_od": int(n)})
+            key = td.graph().edges[a, b]["link_id"]
+            by_link[key] = max(by_link.get(key, 0), int(n))
+        top = {k for k, v in by_link.items() if v == n_max[name]}
+        structural = topology.bridges(g) | topology.min_cut_union(g)[2]
+        non_critical = [g.edges[e]["link_id"] for e in g.edges()
+                        if g.edges[e]["link_id"] not in structural and g.edges[e]["link_id"] not in top]
+        print(f"Topologi {name}: n_maks = {n_max[name]}; tautan tertinggi (dari jalur) = {sorted(top)}")
+        print(f"  non-kritis setelah tautan tertinggi dikeluarkan = {non_critical}; "
+              f"acak+acak maks = {len(non_critical) * (len(non_critical) - 1) // 2}")
+        for k in (1, 2):
+            peak, count = 0, 0
+            for combo in itertools.combinations(td.links, k):
+                failed = [(a, b) for a, b, _ in combo]
+                alt, _ = forwarding.compute_paths(td, failed, ods)
+                peak = max([peak] + [int(v) for v in traffic.demanded_load(alt, unit).values()])
+                count += 1
+            worst.append({"topologi": name, "k": k, "kombinasi_diperiksa": count, "n_maks_pascakegagalan": peak})
+    largest = max(n_max.values())
+    print(f"n_maks dipakai (terbesar dari kedua topologi) = {largest}")
+    targets = cfg.traffic["target_wcll_pct"]
+    rates = [{"C_e_mbps": c, **{f"laju_{lvl}_mbps": round(traffic.rate_for_target(t, c, largest), 4)
+                                for lvl, t in targets.items()}} for c in args.kapasitas]
+    template = [{"pasangan_od": od["id"], "asal": od["src"], "tujuan": od["dst"], "port": traffic.od_port(cfg.traffic, i),
+                 "laju_rendah": "TODO", "laju_sedang": "TODO", "laju_tinggi": "TODO"} for i, od in enumerate(ods)]
+    out = cfg.data_dir / "pilot"
+    pd.DataFrame(path_rows).to_csv(out / "traffic_baseline_paths.csv", index=False)
+    pd.DataFrame(load_rows).to_csv(out / "traffic_baseline_load.csv", index=False)
+    pd.DataFrame(rates).to_csv(out / "traffic_rate_candidates.csv", index=False)
+    pd.DataFrame(template).to_csv(out / "tabel_3_4.csv", index=False)
+    print(pd.DataFrame(path_rows).to_string(index=False))
+    print(pd.DataFrame(load_rows).pivot_table(index="arah", columns="topologi", values="jumlah_od").fillna(0).astype(int).to_string())
+    print(pd.DataFrame(worst).to_string(index=False))
+    print(pd.DataFrame(rates).to_string(index=False))
+    print(pd.DataFrame(template).to_string(index=False))
     return 0
 
 
@@ -108,6 +175,11 @@ def main():
     graph = sub.add_parser("graph", help="sifat graf, data/pilot/graph_properties.csv, gambar topologi")
     graph.add_argument("--topo", nargs="+", default=["A", "B"])
     graph.set_defaults(func=cmd_graph)
+
+    plan = sub.add_parser("traffic", help="jalur baseline, n_maks, kandidat laju, Tabel 3.4")
+    plan.add_argument("--topo", nargs="+", default=["A", "B"])
+    plan.add_argument("--kapasitas", nargs="+", type=float, default=[10, 50, 100])
+    plan.set_defaults(func=cmd_traffic)
 
     run = sub.add_parser("run", help="jalankan run sesuai daftar skenario")
     run.add_argument("--all", action="store_true")
