@@ -215,6 +215,57 @@ def cmd_pilot(args):
     return 0
 
 
+def top_baseline_links(cfg, name, tolerance):
+    """Tautan tertinggi baseline per taraf dari data pilot terukur (Pilot 4 dan 5)."""
+    import pandas as pd
+
+    table = pd.read_csv(cfg.data_dir / "pilot" / "pilot5_util_dist.csv")
+    table = table[table["topologi"] == name]
+    chosen = set()
+    for _, group in table.groupby("tingkat_trafik"):
+        chosen |= set(group[group["u_median_pct"] >= group["u_median_pct"].max() - tolerance]["link_id"])
+    return sorted(chosen)
+
+
+def cmd_freeze(args):
+    import pandas as pd
+
+    from wcll import failure
+
+    cfg = runner.load_config(args.config_dir)
+    seed = cfg.params["seed"]
+    if not isinstance(seed, int):
+        raise SystemExit("Seed belum ditetapkan di config/params.yaml")
+    tolerance = cfg.params["toleransi_seri_pct"]
+    evidence = ROOT / "evidence"
+    candidates, critical = [], []
+    for name in ("A", "B"):
+        td = cfg.topo(name)
+        top = top_baseline_links(cfg, name, tolerance)
+        for link, reasons in failure.critical_links(td, top).items():
+            critical.append({"topologi": name, "link_id": link, "alasan": "; ".join(reasons)})
+        candidates += failure.build_candidates(td, top, seed)
+    if args.bekukan is None:
+        pd.DataFrame(critical).sort_values(["topologi", "link_id"]).to_csv(evidence / "critical_links.csv", index=False)
+        pd.DataFrame(candidates).to_csv(evidence / "failure_scenarios_kandidat.csv", index=False)
+        for m in args.m:
+            rows = failure.select_scenarios(candidates, m)
+            count = {}
+            for row in rows:
+                count[(row["topologi"], row["k"])] = count.get((row["topologi"], row["k"]), 0) + 1
+            print(f"m = {m}: {count}")
+        print(f"Kandidat ditulis ke evidence/. failure_scenarios.csv TIDAK diubah.")
+        return 0
+    if runner.has_freeze_tag():
+        raise SystemExit("Tag skenario-beku sudah ada; daftar tidak boleh diubah.")
+    from datetime import date
+
+    rows = failure.select_scenarios(candidates, args.bekukan, args.acak_acak, date.today().isoformat())
+    pd.DataFrame(rows, columns=failure.SCENARIO_COLUMNS).to_csv(ROOT / "failure_scenarios.csv", index=False)
+    print(f"failure_scenarios.csv: {len(rows)} skenario, m = {args.bekukan}.")
+    return 0
+
+
 def cmd_run(args):
     cfg = runner.load_config(args.config_dir)
     scenario_ids = None if args.all else args.scenario
@@ -294,7 +345,13 @@ def main():
     pilot.add_argument("--olah", action="store_true", help="olah data Pilot 3, 4, atau 5 menjadi tabel")
     pilot.set_defaults(func=cmd_pilot)
 
-    for name, stage in (("freeze", "Tahap 5"), ("validate", "Tahap 6"), ("demo", "Tahap 9")):
+    freeze = sub.add_parser("freeze", help="susun kandidat skenario; --bekukan menulis daftar final")
+    freeze.add_argument("--m", nargs="+", type=int, default=[1, 2, 3, 5])
+    freeze.add_argument("--bekukan", type=int, help="nilai m yang disetujui pengguna")
+    freeze.add_argument("--acak-acak", type=int, default=1)
+    freeze.set_defaults(func=cmd_freeze)
+
+    for name, stage in (("validate", "Tahap 6"), ("demo", "Tahap 9")):
         placeholder = sub.add_parser(name, help=f"diimplementasikan pada {stage}")
         placeholder.add_argument("rest", nargs=argparse.REMAINDER)
         placeholder.set_defaults(func=not_yet(stage))

@@ -215,6 +215,51 @@ class TrafficTest(unittest.TestCase):
         self.assertEqual(result["loss_pct"], 12.5)
 
 
+class ScenarioTest(unittest.TestCase):
+    CONFIG = Path(__file__).resolve().parent.parent / "config"
+
+    def candidates(self, name, seed=20261106):
+        td = topology.TopologyDef.load(self.CONFIG / f"topo_{name}.yaml")
+        return failure.build_candidates(td, ["s1-s2"], seed)
+
+    def test_critical_counts_by_hand(self):
+        for name, critical, others in (("A", 5, 3), ("B", 8, 2)):
+            rows = self.candidates(name)
+            k1 = [r for r in rows if r["k"] == 1]
+            self.assertEqual(sum(r["kelas_pemilihan"] == "kritis" for r in k1), critical)
+            self.assertEqual(sum(r["kelas_pemilihan"] == "acak" for r in k1), others)
+
+    def test_class_sizes_by_hand(self):
+        sizes = {"A": {"kritis+kritis": 10, "kritis+acak": 15, "acak+acak": 3},
+                 "B": {"kritis+kritis": 28, "kritis+acak": 16, "acak+acak": 1}}
+        for name, expected in sizes.items():
+            got = {}
+            for row in self.candidates(name):
+                if row["k"] == 2:
+                    got[row["kelas_pemilihan"]] = got.get(row["kelas_pemilihan"], 0) + 1
+            self.assertEqual(got, expected)
+
+    def test_same_seed_same_list_and_seed_matters(self):
+        self.assertEqual(self.candidates("A"), self.candidates("A"))
+        self.assertNotEqual(self.candidates("A", 1), self.candidates("A", 2))
+
+    def test_small_m_is_prefix_of_large_m(self):
+        rows = self.candidates("A")
+        small = {r["tautan_gagal"] for r in failure.select_scenarios(rows, 1) if r["k"] == 2}
+        large = {r["tautan_gagal"] for r in failure.select_scenarios(rows, 3) if r["k"] == 2}
+        self.assertTrue(small < large)
+
+    def test_selection_counts_and_columns(self):
+        rows = failure.select_scenarios(self.candidates("B"), 2, 1, "2026-11-07")
+        self.assertEqual(sum(r["k"] == 0 for r in rows), 1)
+        self.assertEqual(sum(r["k"] == 1 for r in rows), 10)
+        self.assertEqual(sum(r["k"] == 2 for r in rows), 5)
+        self.assertEqual(list(rows[0]), failure.SCENARIO_COLUMNS)
+        k2 = [r for r in rows if r["k"] == 2]
+        self.assertEqual(k2[0]["scenario_id"], "B-k2-01")
+        self.assertEqual(k2[0]["tanggal_dibekukan"], "2026-11-07")
+
+
 class PilotFiveTest(unittest.TestCase):
     def test_n_theta_baseline_is_strict_and_per_topology(self):
         summary = pd.DataFrame([
