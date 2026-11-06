@@ -1,0 +1,6 @@
+W_jam,repetisi,t_run_s,n_1_A,n_1_B,m_kritis_kritis_dan_kritis_acak,acak_acak,N_run,durasi_jam
+4,5,92.9,8,10,,,,tidak cukup untuk m = 1
+8,5,92.9,8,10,,,,tidak cukup untuk m = 1
+12,5,92.9,8,10,2,1,450,11.61
+24,5,92.9,8,10,9,1,870,22.45
+48,5,92.9,8,10,10,1,930,24.0

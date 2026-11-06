@@ -1,0 +1,69 @@
+== s1
+OFPST_FLOW reply (OF1.3) (xid=0x2):
+ cookie=0x0, duration=0.274s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=1,nw_src=10.0.0.1,nw_dst=10.0.0.3 actions=output:3
+ cookie=0x0, duration=0.269s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=3,nw_src=10.0.0.3,nw_dst=10.0.0.1 actions=output:1
+ cookie=0x0, duration=0.263s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=3,nw_src=10.0.0.5,nw_dst=10.0.0.8 actions=output:4
+ cookie=0x0, duration=0.257s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=3,nw_src=10.0.0.6,nw_dst=10.0.0.8 actions=output:4
+ cookie=0x0, duration=0.252s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=4,nw_src=10.0.0.8,nw_dst=10.0.0.5 actions=output:3
+ cookie=0x0, duration=0.246s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=4,nw_src=10.0.0.8,nw_dst=10.0.0.6 actions=output:3
+
+== s2
+OFPST_FLOW reply (OF1.3) (xid=0x2):
+ cookie=0x0, duration=0.246s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=3,nw_src=10.0.0.7,nw_dst=10.0.0.5 actions=output:4
+ cookie=0x0, duration=0.240s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=3,nw_src=10.0.0.8,nw_dst=10.0.0.5 actions=output:4
+ cookie=0x0, duration=0.234s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=4,nw_src=10.0.0.5,nw_dst=10.0.0.7 actions=output:3
+ cookie=0x0, duration=0.229s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=4,nw_src=10.0.0.5,nw_dst=10.0.0.8 actions=output:3
+
+== s3
+OFPST_FLOW reply (OF1.3) (xid=0x2):
+ cookie=0x0, duration=0.229s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=1,nw_src=10.0.0.3,nw_dst=10.0.0.1 actions=output:3
+ cookie=0x0, duration=0.223s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.5,nw_dst=10.0.0.7 actions=output:3
+ cookie=0x0, duration=0.217s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.5,nw_dst=10.0.0.8 actions=output:3
+ cookie=0x0, duration=0.211s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=3,nw_src=10.0.0.1,nw_dst=10.0.0.3 actions=output:1
+ cookie=0x0, duration=0.205s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=3,nw_src=10.0.0.7,nw_dst=10.0.0.5 actions=output:2
+ cookie=0x0, duration=0.200s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=3,nw_src=10.0.0.7,nw_dst=10.0.0.6 actions=output:4
+ cookie=0x0, duration=0.194s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=3,nw_src=10.0.0.8,nw_dst=10.0.0.5 actions=output:2
+ cookie=0x0, duration=0.188s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=3,nw_src=10.0.0.8,nw_dst=10.0.0.6 actions=output:4
+ cookie=0x0, duration=0.182s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=4,nw_src=10.0.0.6,nw_dst=10.0.0.7 actions=output:3
+ cookie=0x0, duration=0.176s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=4,nw_src=10.0.0.6,nw_dst=10.0.0.8 actions=output:3
+
+== s4
+OFPST_FLOW reply (OF1.3) (xid=0x2):
+ cookie=0x0, duration=0.177s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.3,nw_dst=10.0.0.1 actions=output:3
+ cookie=0x0, duration=0.170s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.5,nw_dst=10.0.0.7 actions=output:4
+ cookie=0x0, duration=0.161s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.5,nw_dst=10.0.0.8 actions=output:3
+ cookie=0x0, duration=0.155s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.6,nw_dst=10.0.0.7 actions=output:4
+ cookie=0x0, duration=0.149s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.6,nw_dst=10.0.0.8 actions=output:3
+ cookie=0x0, duration=0.143s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=3,nw_src=10.0.0.1,nw_dst=10.0.0.3 actions=output:2
+ cookie=0x0, duration=0.137s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=3,nw_src=10.0.0.8,nw_dst=10.0.0.5 actions=output:2
+ cookie=0x0, duration=0.131s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=3,nw_src=10.0.0.8,nw_dst=10.0.0.6 actions=output:2
+ cookie=0x0, duration=0.125s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=4,nw_src=10.0.0.7,nw_dst=10.0.0.5 actions=output:2
+ cookie=0x0, duration=0.119s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=4,nw_src=10.0.0.7,nw_dst=10.0.0.6 actions=output:2
+
+== s5
+OFPST_FLOW reply (OF1.3) (xid=0x2):
+ cookie=0x0, duration=0.119s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=1,nw_src=10.0.0.5,nw_dst=10.0.0.7 actions=output:2
+ cookie=0x0, duration=0.113s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=1,nw_src=10.0.0.5,nw_dst=10.0.0.8 actions=output:2
+ cookie=0x0, duration=0.107s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.7,nw_dst=10.0.0.5 actions=output:1
+ cookie=0x0, duration=0.101s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.8,nw_dst=10.0.0.5 actions=output:1
+
+== s6
+OFPST_FLOW reply (OF1.3) (xid=0x2):
+ cookie=0x0, duration=0.102s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=1,nw_src=10.0.0.6,nw_dst=10.0.0.7 actions=output:2
+ cookie=0x0, duration=0.096s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=1,nw_src=10.0.0.6,nw_dst=10.0.0.8 actions=output:2
+ cookie=0x0, duration=0.090s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.7,nw_dst=10.0.0.6 actions=output:1
+ cookie=0x0, duration=0.084s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.8,nw_dst=10.0.0.6 actions=output:1
+
+== s7
+OFPST_FLOW reply (OF1.3) (xid=0x2):
+ cookie=0x0, duration=0.085s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=1,nw_src=10.0.0.7,nw_dst=10.0.0.5 actions=output:2
+ cookie=0x0, duration=0.078s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=1,nw_src=10.0.0.7,nw_dst=10.0.0.6 actions=output:2
+ cookie=0x0, duration=0.072s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.5,nw_dst=10.0.0.7 actions=output:1
+ cookie=0x0, duration=0.067s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.6,nw_dst=10.0.0.7 actions=output:1
+
+== s8
+OFPST_FLOW reply (OF1.3) (xid=0x2):
+ cookie=0x0, duration=0.068s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=1,nw_src=10.0.0.8,nw_dst=10.0.0.5 actions=output:2
+ cookie=0x0, duration=0.062s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=1,nw_src=10.0.0.8,nw_dst=10.0.0.6 actions=output:2
+ cookie=0x0, duration=0.056s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.5,nw_dst=10.0.0.8 actions=output:1
+ cookie=0x0, duration=0.050s, table=0, n_packets=0, n_bytes=0, priority=100,ip,in_port=2,nw_src=10.0.0.6,nw_dst=10.0.0.8 actions=output:1
