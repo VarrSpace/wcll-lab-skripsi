@@ -739,6 +739,33 @@ def pilot4_report(cfg, topologies, level="tinggi", budget_hours=(4, 8, 12, 24, 4
     return {"ringkasan": picks, "batas": limits, "anggaran": pd.DataFrame(budget), "runs": runs, "seri": spread}
 
 
+def run_pilot5(cfg, topologies, levels=("rendah", "sedang"), repetitions=5):
+    """Baseline dengan linimasa final; taraf tinggi memakai data Pilot 4."""
+    from dataclasses import replace
+
+    commit, dirty = git_commit()
+    if dirty:
+        raise SystemExit("Kode atau konfigurasi belum di-commit; Pilot 5 ditolak.")
+    base = cfg.data_dir / "pilot" / "pilot5_raw"
+    local = replace(cfg, data_dir=base, logs_dir=base / "logs")
+    failures = 0
+    for name in topologies:
+        scenario = {"scenario_id": f"{name}-k0", "topologi": name, "k": "0", "tautan_gagal": "", "seed": ""}
+        for level in levels:
+            for rep in range(1, repetitions + 1):
+                run_id = f"{name}-k0_{level}_r{rep:02d}"
+                if run_id in done_run_ids(local):
+                    continue
+                result = run_one(local, scenario, level, rep, run_id, commit)
+                print(f"{run_id}: {'GAGAL ' + result['error'] if result['error'] else 'ok'} "
+                      f"({result['durasi_s']:.1f} s)", flush=True)
+                if result["error"]:
+                    failures += 1
+                    if failures >= 3:
+                        raise SystemExit("Tiga run gagal; Pilot 5 dihentikan untuk diperiksa.")
+    return local
+
+
 def run_matrix(cfg, scenario_ids=None, levels=None, repetitions=None, allow_dirty=False):
     scenarios = load_scenarios(cfg)
     if scenario_ids:

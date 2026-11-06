@@ -215,6 +215,18 @@ class TrafficTest(unittest.TestCase):
         self.assertEqual(result["loss_pct"], 12.5)
 
 
+class PilotFiveTest(unittest.TestCase):
+    def test_n_theta_baseline_is_strict_and_per_topology(self):
+        summary = pd.DataFrame([
+            {"topologi": "A", "tingkat_trafik": "tinggi", "link_id": "e1", "u_median_pct": 77.2},
+            {"topologi": "A", "tingkat_trafik": "tinggi", "link_id": "e2", "u_median_pct": 67.0},
+            {"topologi": "A", "tingkat_trafik": "tinggi", "link_id": "e3", "u_median_pct": 20.0},
+        ])
+        row = analysis.n_theta_baseline(summary, [33, 67, 80]).iloc[0]
+        self.assertEqual((row["N_33"], row["N_67"], row["N_80"]), (2, 1, 0))  # 67,0 tidak lebih dari 67
+        self.assertEqual(row["u_maks_pct"], 77.2)
+
+
 class PilotFourTest(unittest.TestCase):
     def test_statistics_by_hand(self):
         # 2, 4, 6: rerata 4, median 4, s = 2, CoV 50%, IK = 4,303 x 2 / akar 3 = 4,969.

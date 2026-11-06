@@ -363,3 +363,86 @@ def draw_welch(curves, warmups, path):
     fig.tight_layout()
     fig.savefig(path, dpi=200)
     plt.close(fig)
+
+
+# Pilot 5 --------------------------------------------------------------------------------------
+
+
+def baseline_links(raw_dir, capacity_bps, levels=None, repetitions=None):
+    """Utilisasi tautan per run dari data baseline satu berkas mentah."""
+    raw_dir = Path(raw_dir)
+    meta = pd.read_csv(raw_dir / "run_metadata.csv", dtype={"catatan": str}).fillna({"catatan": ""})
+    meta = meta[(meta["k"] == 0) & ~meta["catatan"].str.startswith("GAGAL")]
+    if levels:
+        meta = meta[meta["tingkat_trafik"].isin(levels)]
+    if repetitions:
+        meta = meta[meta["repetisi_ke"] <= repetitions]
+    counters = pd.read_csv(raw_dir / "link_counter_raw.csv")
+    counters = counters[counters["run_id"].isin(meta["run_id"])]
+    util = utilization_from_counters(counters, {r: capacity_bps for r in meta["run_id"]})
+    links = per_link(util).merge(meta[["run_id", "topologi", "tingkat_trafik", "repetisi_ke"]], on="run_id")
+    return links
+
+
+def n_theta_baseline(summary, grid):
+    rows = []
+    for (topo, level), group in summary.groupby(["topologi", "tingkat_trafik"]):
+        row = {"topologi": topo, "tingkat_trafik": level, "jumlah_tautan": len(group),
+               "u_maks_pct": group["u_median_pct"].max(), "u_min_pct": group["u_median_pct"].min()}
+        for theta in grid:
+            row[f"N_{theta:g}"] = int((group["u_median_pct"] > theta).sum())
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def draw_utilization_histogram(summary, grid, path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    colors = {"A": "#2a78d6", "B": "#c8591b"}
+    levels = [lvl for lvl in ("rendah", "sedang", "tinggi") if lvl in set(summary["tingkat_trafik"])]
+    fig, axes = plt.subplots(len(levels), 1, figsize=(9, 6.4), sharex=True, squeeze=False)
+    width = 2.0
+    for ax, level in zip(axes[:, 0], levels):
+        part = summary[summary["tingkat_trafik"] == level]
+        bins = range(0, 105, 5)
+        for offset, topo in ((-width / 2 - 0.2, "A"), (width / 2 + 0.2, "B")):
+            values = part[part["topologi"] == topo]["u_median_pct"]
+            counts = [((values >= b) & (values < b + 5)).sum() for b in bins]
+            ax.bar([b + 2.5 + offset for b in bins], counts, width=width, color=colors[topo], label=f"Topologi {topo}")
+        for theta in grid:
+            ax.axvline(theta, color="#555555", linewidth=1, linestyle=":")
+        ax.set_title(f"Taraf {level}", fontsize=11, loc="left")
+        ax.set_ylabel("Jumlah tautan", color="#333333")
+        ax.yaxis.get_major_locator().set_params(integer=True)
+        ax.grid(axis="y", color="#e4e4e4", linewidth=0.8)
+        ax.set_axisbelow(True)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[0, 0].legend(frameon=False, fontsize=9, loc="upper right")
+    for theta in grid:
+        axes[0, 0].annotate(f"\u03b8 = {theta:g}", (theta, 1.02), xycoords=("data", "axes fraction"), ha="center", fontsize=8,
+                            color="#333333")
+    axes[-1, 0].set_xlabel("Utilisasi tautan pada k = 0, median 5 repetisi (%)", color="#333333")
+    axes[-1, 0].set_xlim(0, 105)
+    fig.tight_layout()
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
+def pilot5(pilot_dir, capacity_bps, grid, figure_path, repetitions=5):
+    pilot_dir = Path(pilot_dir)
+    links = pd.concat([baseline_links(pilot_dir / "pilot5_raw" / "raw", capacity_bps),
+                       baseline_links(pilot_dir / "pilot4_raw" / "raw", capacity_bps, ["tinggi"], repetitions)],
+                      ignore_index=True)
+    summary = (links.groupby(["topologi", "tingkat_trafik", "link_id"])["utilisasi_link_pct"]
+               .agg(u_median_pct="median", u_std_pct="std", n_repetisi="count").reset_index())
+    summary.to_csv(pilot_dir / "pilot5_util_dist.csv", index=False)
+    table = n_theta_baseline(summary, grid)
+    table.to_csv(pilot_dir / "pilot5_n_theta.csv", index=False)
+    peak = links.groupby(["topologi", "tingkat_trafik", "run_id"])["utilisasi_link_pct"].max().reset_index()
+    stability = peak.groupby(["topologi", "tingkat_trafik"])["utilisasi_link_pct"].agg(["median", "mean", "std", "count"]).reset_index()
+    stability["cov_pct"] = stability["std"] / stability["mean"] * 100
+    stability.to_csv(pilot_dir / "pilot5_stabilitas.csv", index=False)
+    draw_utilization_histogram(summary, grid, figure_path)
+    return {"sebaran": summary, "n_theta": table, "stabilitas": stability}

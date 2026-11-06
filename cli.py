@@ -131,12 +131,22 @@ def cmd_pilot(args):
 
     import pandas as pd
 
-    if args.nomor not in (1, 2, 3, 4):
+    if args.nomor not in (1, 2, 3, 4, 5):
         print(f"Pilot {args.nomor} diimplementasikan saat diminta.", file=sys.stderr)
         return 2
-    table_name = {1: "pilot1_capacity.csv", 2: "pilot2_rates.csv", 3: "pilot3_durations.csv", 4: "pilot4_runs.csv"}[args.nomor]
+    table_name = {1: "pilot1_capacity.csv", 2: "pilot2_rates.csv", 3: "pilot3_durations.csv", 4: "pilot4_runs.csv", 5: "pilot5_runs.csv"}[args.nomor]
     cfg = runner.load_config(args.config_dir)
     out = cfg.data_dir / "pilot"
+    if args.olah and args.nomor == 5:
+        (ROOT / "figures").mkdir(exist_ok=True)
+        grid = args.kisi
+        capacity = cfg.topo(args.topo[0]).capacity_bps()
+        result = analysis.pilot5(out, capacity, grid, ROOT / "figures" / "pilot5_histogram.png")
+        pd.set_option("display.width", 220, "display.max_columns", 30)
+        print(result["n_theta"].round(3).to_string(index=False))
+        print(result["stabilitas"].round(5).to_string(index=False))
+        print(result["sebaran"].pivot_table(index="link_id", columns=["tingkat_trafik", "topologi"], values="u_median_pct").round(2).to_string())
+        return 0
     if args.olah and args.nomor == 4:
         result = runner.pilot4_report(cfg, args.topo)
         pd.set_option("display.width", 220, "display.max_columns", 30)
@@ -196,8 +206,10 @@ def cmd_pilot(args):
             runner.run_pilot2(cfg, args.topo)
         elif args.nomor == 3:
             runner.run_pilot3(cfg, args.topo)
-        else:
+        elif args.nomor == 4:
             runner.run_pilot4(cfg, args.topo)
+        else:
+            runner.run_pilot5(cfg, args.topo)
     finally:
         export.give_back_to_sudo_user(out)
     return 0
@@ -277,7 +289,9 @@ def main():
     pilot.add_argument("--pemecah-seri", action="store_true")
     pilot.add_argument("--pemecah-seri-cetak", action="store_true", help=argparse.SUPPRESS)
     pilot.add_argument("--gabung-host", help="log tools/host_monitor.py dari laptop")
-    pilot.add_argument("--olah", action="store_true", help="olah data Pilot 3 atau 4 menjadi tabel")
+    pilot.add_argument("--kisi", nargs="+", type=float, default=[33, 67, 80, 90, 100],
+                       help="kandidat kisi theta untuk pengolahan Pilot 5")
+    pilot.add_argument("--olah", action="store_true", help="olah data Pilot 3, 4, atau 5 menjadi tabel")
     pilot.set_defaults(func=cmd_pilot)
 
     for name, stage in (("freeze", "Tahap 5"), ("validate", "Tahap 6"), ("demo", "Tahap 9")):
