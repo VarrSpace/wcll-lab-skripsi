@@ -216,6 +216,16 @@ class TrafficTest(unittest.TestCase):
 
 
 class ValidationTest(unittest.TestCase):
+    def test_quiescent_gap_by_hand(self):
+        def row(tx_a, rx_b, tx_b, rx_a):
+            return {"link_id": "s1-s2", "endpoint_a": "s1", "endpoint_b": "s2", "tx_bytes_a": tx_a, "rx_bytes_b": rx_b,
+                    "tx_bytes_b": tx_b, "rx_bytes_a": rx_a}
+        # 2 MB terkirim, 1 kB hilang = 0,05%; arah balik kecil tidak dihitung persennya tetapi bytenya dicatat.
+        pct, size, rows = runner.quiescent_port_gap([row(0, 0, 0, 0)], [row(2_000_000, 1_999_000, 500, 400)])
+        self.assertAlmostEqual(pct, 0.05)
+        self.assertEqual(size, 1000)
+        self.assertEqual(rows[1]["selisih_byte"], 100)
+
     def test_demand_deviation_by_hand(self):
         # 10 s, satu aliran 10 Mbit/s, rasio 1 pada C_e 100: harapan 10%. Terukur 11 Mbit/s = 11%, simpangan 1 poin.
         def sample(t, tx):

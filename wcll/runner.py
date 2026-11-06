@@ -844,6 +844,62 @@ def parse_tc_dropped(text):
     return dropped
 
 
+def quiescent_port_gap(before, after):
+    """Selisih tx pengirim terhadap rx tetangga dari dua pembacaan saat tidak ada trafik.
+
+    Saat diam, jeda antarpembacaan switch tidak berpengaruh, sehingga selisihnya murni soal pemetaan port
+    atau paket yang benar-benar hilang di tautan. Mengembalikan (persen terbesar, byte terbesar, baris rinci).
+    """
+    start = {r["link_id"]: r for r in before}
+    worst_pct, worst_bytes, rows = 0.0, 0, []
+    for end in after:
+        first = start[end["link_id"]]
+        for tx, rx, arah in (("tx_bytes_a", "rx_bytes_b", f"{end['endpoint_a']}->{end['endpoint_b']}"),
+                             ("tx_bytes_b", "rx_bytes_a", f"{end['endpoint_b']}->{end['endpoint_a']}")):
+            sent, got = int(end[tx]) - int(first[tx]), int(end[rx]) - int(first[rx])
+            gap = abs(sent - got)
+            rows.append({"link_id": end["link_id"], "arah": arah, "tx_byte": sent, "rx_byte": got, "selisih_byte": sent - got})
+            worst_bytes = max(worst_bytes, gap)
+            if sent > 1e6:
+                worst_pct = max(worst_pct, gap / sent * 100)
+    return worst_pct, worst_bytes, rows
+
+
+def validate_port_mapping(cfg, td, scenario, evidence):
+    """Butir pemetaan port: trafik tertinggi 20 detik, counter dibaca sebelum dan sesudah saat diam."""
+    import pandas as pd
+
+    sid = scenario["scenario_id"]
+    failed = failure.parse_failed_links(scenario["tautan_gagal"])
+    mn_cleanup()
+    net = topology.build_network(td)
+    try:
+        ports = topology.port_map(td, net)
+        time.sleep(cfg.params["stabilisasi_s"])
+        failure.apply_failures(net, failed)
+        paths, _ = forwarding.compute_paths(td, failed, cfg.od_pairs)
+        flows = forwarding.build_flows(td, ports, cfg.od_pairs, paths)
+        forwarding.install_flows(td, flows)
+        forwarding.verify_flows(td, flows)
+        before = measurement.sample_once(td.switches, ports, sid, sid)
+        rate = cfg.traffic["laju_mbps"]["tinggi"]
+        cfg_case = {"base_port": cfg.traffic.get("base_port", 5201), "laju_mbps": {"tinggi": rate}}
+        run = traffic.TrafficRun(net, td, cfg_case, "tinggi", evidence / "traffic_pemetaan" / sid, sid)
+        run.start(cfg.od_pairs, set(paths), 20)
+        time.sleep(21)
+        run.stop()
+        time.sleep(cfg.params["jeda_pasca_trafik_s"])
+        after = measurement.sample_once(td.switches, ports, sid, sid)
+    finally:
+        net.stop()
+        mn_cleanup()
+    pct, size, rows = quiescent_port_gap(before, after)
+    pd.DataFrame(rows).to_csv(evidence / f"pemetaan_{sid}.csv", index=False)
+    limit = cfg.params["toleransi_port_pct"]
+    return (f"Pemetaan port ({sid})", pct <= limit,
+            f"saat diam: selisih tx/rx maksimum {pct:.5f}%, {size} byte (batas {limit}%)", f"pemetaan_{sid}.csv")
+
+
 def validate_scenario(cfg, td, scenario, evidence, commit):
     """Topologi, keterjangkauan, kegagalan, aturan, dan trafik di jalur baru untuk satu skenario."""
     import pandas as pd
@@ -939,17 +995,6 @@ def validate_scenario(cfg, td, scenario, evidence, commit):
         fail_ok = all(delta[(a, b)] == 0 and delta[(b, a)] == 0 for a, b in failed)
         items.append((f"Trafik melewati jalur ({sid})", new_ok and fail_ok,
                       f"{len(used)} arah terpakai bertambah; tautan gagal tidak bertambah: {fail_ok if failed else 'n/a'}",
-                      "link_counter_raw.csv"))
-        worst = 0.0
-        for link in ports["links"]:
-            lid = link["link_id"]
-            for tx, rx in (("tx_bytes_a", "rx_bytes_b"), ("tx_bytes_b", "rx_bytes_a")):
-                sent = last.loc[lid, tx] - first.loc[lid, tx]
-                got = last.loc[lid, rx] - first.loc[lid, rx]
-                if sent > 1e6:
-                    worst = max(worst, abs(sent - got) / sent * 100)
-        limit = cfg.params["toleransi_port_pct"]
-        items.append((f"Pemetaan port ({sid})", worst <= limit, f"selisih tx/rx maksimum {worst:.4f}% (batas {limit}%)",
                       "link_counter_raw.csv"))
     finally:
         net.stop()
@@ -1051,9 +1096,37 @@ def run_validation(cfg, topologies):
         chosen += [s for s in scenarios if s["topologi"] == name and s["k"] != "0"][:2]
         for scenario in chosen:
             add(name, validate_scenario(cfg, td, scenario, evidence, commit))
+            add(name, [validate_port_mapping(cfg, td, scenario, evidence)])
         add(name, validate_measurement(cfg, name, evidence, commit))
     validation_report(evidence, commit)
     return rows
+
+
+def rerun_port_mapping(cfg, topologies):
+    """Mengganti butir pemetaan port pada laporan; hasil sebelumnya disimpan di evidence/percobaan2_items.csv."""
+    import pandas as pd
+
+    commit, dirty = git_commit()
+    if dirty:
+        raise SystemExit("Kode belum di-commit.")
+    evidence = ROOT / "evidence"
+    table = pd.read_csv(evidence / "validation_items.csv").fillna("")
+    table.to_csv(evidence / "percobaan2_items.csv", index=False)
+    scenarios = load_scenarios(cfg)
+    fresh = []
+    for name in topologies:
+        td = cfg.topo(name)
+        chosen = [s for s in scenarios if s["topologi"] == name and s["k"] == "0"]
+        chosen += [s for s in scenarios if s["topologi"] == name and s["k"] != "0"][:2]
+        for scenario in chosen:
+            title, passed, detail, files = validate_port_mapping(cfg, td, scenario, evidence)
+            status = "LULUS" if passed else "GAGAL"
+            fresh.append({"topologi": name, "butir": title, "status": status, "angka": detail, "berkas": files})
+            print(f"{name} | {title} | {status} | {detail}", flush=True)
+    table = table[~table["butir"].str.startswith("Pemetaan port")]
+    pd.concat([table, pd.DataFrame(fresh)], ignore_index=True).to_csv(evidence / "validation_items.csv", index=False)
+    validation_report(evidence, commit)
+    return fresh
 
 
 def validation_report(evidence, commit=""):

@@ -271,6 +271,12 @@ def cmd_validate(args):
     if args.gabung_host:
         print(runner.validation_host_merge(cfg, args.topo, args.gabung_host))
         return 0
+    if args.hanya_pemetaan:
+        try:
+            rows = runner.rerun_port_mapping(cfg, args.topo)
+        finally:
+            export.give_back_to_sudo_user(ROOT / "evidence")
+        return 1 if any(r["status"] == "GAGAL" for r in rows) else 0
     try:
         rows = runner.run_validation(cfg, args.topo)
     finally:
@@ -369,6 +375,7 @@ def main():
     validate = sub.add_parser("validate", help="validasi implementasi dan pengukuran (Tabel 3.10)")
     validate.add_argument("--topo", nargs="+", default=["A", "B"])
     validate.add_argument("--gabung-host", help="log tools/host_monitor.py dari laptop")
+    validate.add_argument("--hanya-pemetaan", action="store_true", help="ulangi butir pemetaan port saja")
     validate.set_defaults(func=cmd_validate)
 
     for name, stage in (("demo", "Tahap 9"),):
