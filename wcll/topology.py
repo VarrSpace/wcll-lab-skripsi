@@ -26,6 +26,7 @@ class TopologyDef:
     switches: list
     hosts: dict  # host -> switch
     links: list = field(default_factory=list)  # (a, b, weight)
+    pos: dict = field(default_factory=dict)  # hanya untuk gambar
 
     @classmethod
     def load(cls, path):
@@ -36,7 +37,7 @@ class TopologyDef:
             if w != 1:
                 raise ValueError(f"bobot tautan {a}-{b} = {w}; metode mewajibkan bobot 1")
         return cls(raw["name"], raw.get("capacity_mbps"), raw.get("switches") or [],
-                   raw.get("hosts") or {}, links)
+                   raw.get("hosts") or {}, links, raw.get("pos") or {})
 
     def capacity_bps(self):
         if is_todo(self.capacity_mbps) or self.capacity_mbps is None:
@@ -105,6 +106,36 @@ def graph_properties(td, od_pairs=()):
         "C_E_1": n_edges,
         "C_E_2": n_edges * (n_edges - 1) // 2,
     }
+
+
+def all_host_pairs(td):
+    """Semua pasangan host tanpa arah, sebagai OD pengukur sifat graf."""
+    return [{"id": f"{a}-{b}", "src": a, "dst": b} for a, b in itertools.combinations(td.hosts, 2)]
+
+
+def draw_topology(td, path):
+    """Gambar topologi; bridge ditandai agar terbaca tanpa warna (garis putus-putus)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    g = td.graph()
+    pos = {k: tuple(v) for k, v in td.pos.items()} or nx.spring_layout(g, seed=1)
+    bridge_edges = {tuple(sorted(e)) for e in nx.bridges(g)}
+    solid = [e for e in g.edges() if tuple(sorted(e)) not in bridge_edges]
+    dashed = [e for e in g.edges() if tuple(sorted(e)) in bridge_edges]
+    fig, ax = plt.subplots(figsize=(7, 3.6))
+    nx.draw_networkx_edges(g, pos, edgelist=solid, ax=ax, width=2, edge_color="#333333")
+    nx.draw_networkx_edges(g, pos, edgelist=dashed, ax=ax, width=2, edge_color="#b03030", style="dashed")
+    nx.draw_networkx_nodes(g, pos, ax=ax, node_size=800, node_color="#dfe8f3", edgecolors="#333333")
+    nx.draw_networkx_labels(g, pos, ax=ax, font_size=10)
+    ax.set_title(f"Topologi {td.name}: |V| = {g.number_of_nodes()}, |E| = {g.number_of_edges()}, "
+                 f"bridge = {len(bridge_edges)} (garis putus-putus)", fontsize=10)
+    ax.axis("off")
+    ax.margins(0.12)
+    fig.tight_layout()
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
 
 
 def build_network(td):

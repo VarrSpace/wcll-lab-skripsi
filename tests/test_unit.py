@@ -48,6 +48,29 @@ class GraphTest(unittest.TestCase):
             path.unlink()
 
 
+class CandidateTopologyTest(unittest.TestCase):
+    """Angka harapan dihitung tangan dari definisi kandidat Tahap 2."""
+    CONFIG = Path(__file__).resolve().parent.parent / "config"
+
+    def test_candidate_A(self):
+        td = topology.TopologyDef.load(self.CONFIG / "topo_A.yaml")
+        props = topology.graph_properties(td)
+        self.assertEqual((props["V"], props["E"], props["jumlah_siklus"], props["lambda"]), (8, 8, 1, 1))
+        self.assertEqual(props["bridge"], ["s1-s8", "s2-s5", "s3-s6", "s4-s7"])
+        self.assertEqual(props["anggota_potongan_minimum"], props["bridge"])
+        self.assertEqual((props["C_E_1"], props["C_E_2"]), (8, 28))
+
+    def test_candidate_B(self):
+        td = topology.TopologyDef.load(self.CONFIG / "topo_B.yaml")
+        props = topology.graph_properties(td)
+        self.assertEqual((props["V"], props["E"], props["lambda"]), (8, 10, 2))
+        self.assertEqual(props["bridge"], [])
+        self.assertEqual((props["C_E_1"], props["C_E_2"]), (10, 45))
+        self.assertEqual(set(topology.TopologyDef.load(self.CONFIG / "topo_B.yaml").graph().edges[e]["link_id"]
+                             for e in td.graph().edges()) - set(props["anggota_potongan_minimum"]),
+                         {"s2-s3", "s1-s4"})
+
+
 class ForwardingTest(unittest.TestCase):
     OD = [{"id": "OD-1", "src": "h1", "dst": "h2"}, {"id": "OD-2", "src": "h2", "dst": "h1"},
           {"id": "OD-3", "src": "h1", "dst": "h3"}]
