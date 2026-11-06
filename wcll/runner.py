@@ -1182,18 +1182,40 @@ def run_matrix(cfg, scenario_ids=None, levels=None, repetitions=None, allow_dirt
         raise SystemExit("Tag skenario-beku belum ada; eksperimen penuh ditolak.")
     levels = levels or list(cfg.traffic["laju_mbps"])
     repetitions = repetitions or cfg.params["repetisi"]
-    history = done_run_ids(cfg)
     results = []
-    for scenario in scenarios:
-        for level in levels:
-            for rep in range(1, repetitions + 1):
-                base_id = f"{scenario['scenario_id']}_{level}_r{rep:02d}"
-                attempts = {k: v for k, v in history.items() if k == base_id or k.startswith(base_id + "_a")}
-                if any(not v.startswith("GAGAL") for v in attempts.values()):
-                    continue  # dukungan --resume: run berhasil tidak diulang
-                run_id = base_id if not attempts else f"{base_id}_a{len(attempts) + 1}"
-                result = run_one(cfg, scenario, level, rep, run_id, commit, note)
-                results.append(result)
-                status = "GAGAL " + result["error"] if result["error"] else "ok"
-                print(f"{run_id}: {status} ({result['durasi_s']:.1f} s)", flush=True)
+    failures_in_row = 0
+
+    def execute(scenario, level, rep, run_id):
+        nonlocal failures_in_row
+        result = run_one(cfg, scenario, level, rep, run_id, commit, note)
+        results.append(result)
+        status = "GAGAL " + result["error"] if result["error"] else "ok"
+        extra = [n for n in result["catatan"] if n.startswith("PERIKSA")]
+        print(f"{run_id}: {status} ({result['durasi_s']:.1f} s) {' | '.join(extra)}", flush=True)
+        failures_in_row = failures_in_row + 1 if result["error"] else 0
+        if failures_in_row >= 5:
+            raise SystemExit("Lima run berturut-turut gagal; eksperimen dihentikan untuk diperiksa.")
+
+    def attempts_of(base_id):
+        history = done_run_ids(cfg)
+        return {k: v for k, v in history.items() if k == base_id or k.startswith(base_id + "_a")}
+
+    combos = [(scenario, level, rep) for scenario in scenarios for level in levels for rep in range(1, repetitions + 1)]
+    # Putaran utama: setiap kombinasi dijalankan satu kali; yang sudah tercatat tidak diulang (--resume).
+    for scenario, level, rep in combos:
+        base_id = f"{scenario['scenario_id']}_{level}_r{rep:02d}"
+        attempts = attempts_of(base_id)
+        if any(not v.startswith("GAGAL") for v in attempts.values()):
+            continue
+        run_id = base_id if not attempts else f"{base_id}_a{len(attempts) + 1}"
+        execute(scenario, level, rep, run_id)
+    # Putaran ulang: run ber-PERIKSA diulang sekali; run GAGAL dicoba sampai tiga percobaan. Catatan lama tetap ada.
+    for scenario, level, rep in combos:
+        base_id = f"{scenario['scenario_id']}_{level}_r{rep:02d}"
+        attempts = attempts_of(base_id)
+        healthy = [v for v in attempts.values() if not v.startswith("GAGAL") and "PERIKSA" not in v]
+        flagged = [v for v in attempts.values() if "PERIKSA" in v]
+        if healthy or len(flagged) >= 2 or len(attempts) >= 3:
+            continue
+        execute(scenario, level, rep, f"{base_id}_a{len(attempts) + 1}")
     return results

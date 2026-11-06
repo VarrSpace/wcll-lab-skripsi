@@ -215,7 +215,16 @@ class TrafficTest(unittest.TestCase):
         self.assertEqual(result["loss_pct"], 12.5)
 
 
-class ValidationTest(unittest.TestCase):
+class AttemptSelectionTest(unittest.TestCase):
+    def test_policy_prefers_first_healthy_and_keeps_flagged_only_when_needed(self):
+        def row(run, rep, note):
+            return {"run_id": run, "scenario_id": "A-k1-01", "tingkat_trafik": "tinggi", "repetisi_ke": rep, "catatan": note}
+        meta = pd.DataFrame([row("r1", 1, "PERIKSA: x"), row("r1_a2", 1, ""),      # diulang dan sehat
+                             row("r2", 2, ""),                                     # sehat sejak awal
+                             row("r3", 3, "PERIKSA: x"), row("r3_a2", 3, "PERIKSA: y"),  # dua kali ber-PERIKSA
+                             row("r4", 4, "GAGAL: z"), row("r4_a2", 4, "")])       # gagal lalu sehat
+        self.assertEqual(sorted(analysis.select_attempts(meta)["run_id"]), ["r1_a2", "r2", "r3_a2", "r4_a2"])
+
     def test_quiescent_gap_by_hand(self):
         def row(tx_a, rx_b, tx_b, rx_a):
             return {"link_id": "s1-s2", "endpoint_a": "s1", "endpoint_b": "s2", "tx_bytes_a": tx_a, "rx_bytes_b": rx_b,

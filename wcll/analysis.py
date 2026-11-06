@@ -170,11 +170,25 @@ def demanded_rows(paths_dir, metadata, endpoints, capacity_by_run):
     return pd.DataFrame(rows, columns=["run_id", "arah", "diminta_bps", "utilisasi_diminta_pct"])
 
 
+def select_attempts(metadata):
+    """Satu percobaan per skenario, taraf, dan repetisi: yang sehat pertama, jika tidak ada yang ber-PERIKSA terakhir.
+
+    Run GAGAL dan percobaan lain tetap ada di data mentah, tetapi tidak masuk analisis.
+    """
+    usable = metadata[~metadata["catatan"].str.startswith("GAGAL")]
+    chosen = []
+    for _, group in usable.groupby(["scenario_id", "tingkat_trafik", "repetisi_ke"], sort=False):
+        healthy = group[~group["catatan"].str.contains("PERIKSA")]
+        chosen.append(healthy.iloc[0] if len(healthy) else group.iloc[-1])
+    return pd.DataFrame(chosen).reset_index(drop=True)
+
+
 def analyze(raw_dir, out_dir, capacity_by_topology, grid, tolerance):
     raw_dir, out_dir = Path(raw_dir), Path(out_dir)
     metadata = pd.read_csv(raw_dir / "run_metadata.csv", dtype={"catatan": str}).fillna({"catatan": ""})
     failed = metadata[metadata["catatan"].str.startswith("GAGAL")]
-    metadata = metadata[~metadata["catatan"].str.startswith("GAGAL")].reset_index(drop=True)
+    all_rows = len(metadata)
+    metadata = select_attempts(metadata)
     if metadata.empty:
         raise ValueError("tidak ada run yang berhasil untuk dianalisis")
     counters = pd.read_csv(raw_dir / "link_counter_raw.csv")
@@ -206,7 +220,9 @@ def analyze(raw_dir, out_dir, capacity_by_topology, grid, tolerance):
     write_table(out_dir / "clf.csv", clf_table(instance_links, tolerance))
     write_table(out_dir / "n_theta.csv", n_theta_table(instance_links, grid))
     write_table(out_dir / "utilisasi_diminta.csv", demanded_rows(raw_dir / "paths", metadata, endpoints, capacity_by_run))
-    return {"run_dianalisis": len(metadata), "run_gagal_dilewati": len(failed), "base": base, "instances": instances,
+    used_flagged = metadata[metadata["catatan"].str.contains("PERIKSA")]["run_id"].tolist()
+    return {"run_dianalisis": len(metadata), "run_gagal_dilewati": len(failed), "run_tercatat": all_rows,
+            "run_periksa_dipakai": used_flagged, "base": base, "instances": instances,
             "summary": summary, "reachability": reachability}
 
 

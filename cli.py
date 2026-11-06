@@ -313,7 +313,8 @@ def cmd_analyze(args):
                                   cfg.params["toleransi_seri_pct"])
     finally:
         export.give_back_to_sudo_user(cfg.processed_dir())
-    print(f"Run dianalisis: {result['run_dianalisis']}, run gagal dilewati: {result['run_gagal_dilewati']}")
+    print(f"Run tercatat: {result['run_tercatat']}, dianalisis: {result['run_dianalisis']}, "
+          f"gagal dilewati: {result['run_gagal_dilewati']}, ber-PERIKSA tetap dipakai: {result['run_periksa_dipakai']}")
     print(result["base"].to_string(index=False))
     return 0
 
