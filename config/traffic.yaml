@@ -1,5 +1,5 @@
 # Kandidat Tahap 3 untuk Pilot 2. Himpunan dan proporsi laju sama untuk A dan B.
-# Laju final = target x C_e / n_maks, ditetapkan setelah C_e diputuskan pada Pilot 1.
+# Laju = target x C_e / n_maks = target x 50 / 4. Masih kandidat untuk diuji Pilot 2, belum final.
 base_port: 5201
 pasangan_od:
   - {id: OD-1, src: h5, dst: h7}
@@ -12,6 +12,6 @@ pasangan_od:
   - {id: OD-8, src: h3, dst: h1}
 target_wcll_pct: {rendah: 25, sedang: 50, tinggi: 75}
 laju_mbps:
-  rendah: TODO
-  sedang: TODO
-  tinggi: TODO
+  rendah: 3.125
+  sedang: 6.25
+  tinggi: 9.375

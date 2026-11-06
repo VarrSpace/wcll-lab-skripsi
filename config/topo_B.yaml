@@ -1,6 +1,6 @@
-# Kandidat Tahap 2 untuk Pilot 1, bukan topologi final. Kapasitas C_e dari Pilot 1.
+# Kandidat Tahap 2. C_e = 50 Mbit/s diputuskan pengguna dari hasil Pilot 1.
 name: B
-capacity_mbps: TODO
+capacity_mbps: 50
 switches: [s1, s2, s3, s4, s5, s6, s7, s8]
 hosts: {h1: s1, h2: s2, h3: s3, h4: s4, h5: s5, h6: s6, h7: s7, h8: s8}
 pos:   # hanya untuk gambar

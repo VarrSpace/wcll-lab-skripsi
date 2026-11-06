@@ -1,3 +1,3 @@
 topologi,V,E,derajat_min,derajat_maks,derajat_rerata,jumlah_bridge,bridge,jumlah_siklus,lambda,jumlah_potongan_minimum,potongan_minimum,anggota_potongan_minimum,C_E_1,C_E_2,jumlah_pasangan_host,pasangan_jalur_lepas_gt1,jalur_lepas_min,jalur_lepas_maks,jalur_lepas_rerata,kapasitas_per_tautan
-A,8,8,1,3,2.0,4,s1-s8;s2-s5;s3-s6;s4-s7,1,1,4,s1-s8;s2-s5;s3-s6;s4-s7,s1-s8;s2-s5;s3-s6;s4-s7,8,28,28,6,1,2,1.2142857142857142,TODO
-B,8,10,2,3,2.5,0,,3,2,7,s1-s2+s3-s4;s1-s8+s4-s7;s1-s8+s7-s8;s2-s5+s3-s6;s2-s5+s5-s6;s3-s6+s5-s6;s4-s7+s7-s8,s1-s2;s1-s8;s2-s5;s3-s4;s3-s6;s4-s7;s5-s6;s7-s8,10,45,28,28,2,3,2.0714285714285716,TODO
+A,8,8,1,3,2.0,4,s1-s8;s2-s5;s3-s6;s4-s7,1,1,4,s1-s8;s2-s5;s3-s6;s4-s7,s1-s8;s2-s5;s3-s6;s4-s7,8,28,28,6,1,2,1.2142857142857142,50
+B,8,10,2,3,2.5,0,,3,2,7,s1-s2+s3-s4;s1-s8+s4-s7;s1-s8+s7-s8;s2-s5+s3-s6;s2-s5+s5-s6;s3-s6+s5-s6;s4-s7+s7-s8,s1-s2;s1-s8;s2-s5;s3-s4;s3-s6;s4-s7;s5-s6;s7-s8,10,45,28,28,2,3,2.0714285714285716,50
