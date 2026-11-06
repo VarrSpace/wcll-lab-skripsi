@@ -5,6 +5,11 @@ jendela_s: 60            # Pilot 3; batas metode >= 60 (RFC 2544 s.24)
 interval_sampling_s: 1   # Pilot 3
 jeda_pasca_trafik_s: 2   # batas metode >= 2 (RFC 2544 s.23)
 repetisi: 5              # Pilot 4: CoV <= 2% dan median stabil (5 median terakhir berbeda <= 0,5%)
-kisi_theta_pct: TODO     # Pilot 5
+kisi_theta_pct: [33, 67, 80, 90, 100]  # Pilot 5; parameter evaluasi, bukan norma
 toleransi_seri_pct: 0.05 # poin; Pilot 4: rentang antar-arah setara paling besar 0,019 poin
-seed: TODO               # diberikan pengguna saat menyusun skenario
+seed: 20261106           # pemilihan tautan acak; dicatat bersama Python 3.10.12
+# Batas lulus validasi Tabel 3.10, usulan dari Pilot 1 dan 4.
+toleransi_aliran_tunggal_min_pct: 99.0  # utilisasi aliran tunggal terhadap bw, minimal
+toleransi_port_pct: 0.1                 # selisih tx_bytes terhadap rx_bytes tetangga, maksimal
+rasio_counter_iperf: 1.029              # (1448 + 42) / 1448
+toleransi_rasio_counter_iperf: 0.005
