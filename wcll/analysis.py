@@ -208,3 +208,158 @@ def analyze(raw_dir, out_dir, capacity_by_topology, grid, tolerance):
     write_table(out_dir / "utilisasi_diminta.csv", demanded_rows(raw_dir / "paths", metadata, endpoints, capacity_by_run))
     return {"run_dianalisis": len(metadata), "run_gagal_dilewati": len(failed), "base": base, "instances": instances,
             "summary": summary, "reachability": reachability}
+
+
+# Pilot 3 --------------------------------------------------------------------------------------
+
+
+def welch_moving_average(values, window):
+    """Rerata bergerak Welch: 2i-1 titik di awal deret, 2w+1 titik sesudahnya, tanpa w titik terakhir."""
+    values = list(values)
+    result = []
+    for i in range(len(values) - window):
+        half = i if i < window else window
+        part = values[i - half:i + half + 1]
+        result.append(sum(part) / len(part))
+    return result
+
+
+def welch_warmup(times, smoothed, steady_from, tolerance_pct=1.0):
+    """Saat pertama kurva tetap di dalam +-toleransi dari rerata keadaan tunak sampai akhir deret."""
+    steady_values = [v for t, v in zip(times, smoothed) if t >= steady_from]
+    if not steady_values:
+        raise ValueError("tidak ada titik keadaan tunak")
+    steady = sum(steady_values) / len(steady_values)
+    limit = abs(steady) * tolerance_pct / 100
+    last_outside = None
+    for t, v in zip(times, smoothed):
+        if abs(v - steady) > limit:
+            last_outside = t
+    if last_outside is None:
+        return times[0], steady
+    later = [t for t in times if t > last_outside]
+    return (later[0] if later else None), steady
+
+
+def interval_series(frame, capacity_bps, t_traffic, step):
+    """Utilisasi per arah untuk tiap selang `step` sampel, t_s relatif terhadap mulai trafik."""
+    rows = []
+    for link, group in frame.sort_values("timestamp").groupby("link_id", sort=False):
+        group = group.iloc[::step]
+        stamps = group["timestamp"].astype(float).values
+        for side, src, dst in (("a", group["endpoint_a"].iloc[0], group["endpoint_b"].iloc[0]),
+                               ("b", group["endpoint_b"].iloc[0], group["endpoint_a"].iloc[0])):
+            counts = group[f"tx_bytes_{side}"].astype(float).values
+            for i in range(1, len(stamps)):
+                bitrate = 8 * (counts[i] - counts[i - 1]) / (stamps[i] - stamps[i - 1])
+                rows.append({"indeks": i, "t_s": stamps[i] - t_traffic, "link_id": link, "arah": f"{src}->{dst}",
+                             "bitrate_bps": bitrate, "utilisasi_pct": bitrate / capacity_bps * 100})
+    return pd.DataFrame(rows)
+
+
+def window_wcll(frame, capacity_bps, start, end):
+    """WCLL satu jendela [start, end] dari selisih counter awal dan akhir jendela."""
+    part = frame[(frame["timestamp"] >= start) & (frame["timestamp"] <= end)]
+    util = utilization_from_counters(part, {frame["run_id"].iloc[0]: capacity_bps})
+    return util["utilisasi_pct"].max()
+
+
+def pilot3(pilot_dir, figure_path, welch_window=5, steady_from=60, tolerance_pct=1.0):
+    """Mengolah data Pilot 3 menjadi deret waktu, kurva Welch, tabel jendela, dan tabel interval."""
+    pilot_dir = Path(pilot_dir)
+    runs = pd.read_csv(pilot_dir / "pilot3_durations.csv")
+    if runs["galat"].fillna("").astype(str).str.len().sum():
+        raise ValueError("Ada kasus Pilot 3 dengan galat; periksa pilot3_durations.csv")
+    raw = pd.read_csv(pilot_dir / "pilot3_raw" / "link_counter_raw.csv")
+    series, top_rows = [], []
+    for run in runs.itertuples():
+        frame = raw[raw["run_id"] == run.kasus]
+        for step in (1, 2):
+            part = interval_series(frame, run.C_e_mbps * 1e6, run.t_mulai_trafik, step)
+            part = part.assign(kasus=run.kasus, topologi=run.topologi, tingkat_trafik=run.tingkat_trafik,
+                               repetisi=run.repetisi, interval_s=step)
+            series.append(part)
+    series = pd.concat(series, ignore_index=True)
+    series.to_csv(pilot_dir / "pilot3_timeseries.csv", index=False)
+
+    wcll_t = (series.groupby(["kasus", "topologi", "tingkat_trafik", "repetisi", "interval_s", "indeks"])
+              .agg(t_s=("t_s", "median"), wcll_pct=("utilisasi_pct", "max")).reset_index())
+    curves, warmups = [], []
+    traffic_s = runs["durasi_trafik_s"].iloc[0]
+    for (topo, level, step), group in wcll_t.groupby(["topologi", "tingkat_trafik", "interval_s"]):
+        mean = group.groupby("indeks").agg(t_s=("t_s", "mean"), wcll_pct=("wcll_pct", "mean")).reset_index()
+        mean = mean[(mean["t_s"] > -step) & (mean["t_s"] <= traffic_s)].reset_index(drop=True)
+        width = max(1, int(round(welch_window / step)))
+        smooth = welch_moving_average(mean["wcll_pct"], width)
+        times = list(mean["t_s"].iloc[:len(smooth)])
+        warm, steady = welch_warmup(times, smooth, steady_from, tolerance_pct)
+        warmups.append({"topologi": topo, "tingkat_trafik": level, "interval_s": step, "lebar_welch_titik": width,
+                        "warmup_kandidat_s": warm, "wcll_tunak_pct": steady, "toleransi_pct": tolerance_pct})
+        curves.append(pd.DataFrame({"topologi": topo, "tingkat_trafik": level, "interval_s": step, "t_s": times,
+                                    "welch_wcll_pct": smooth}))
+    curves = pd.concat(curves, ignore_index=True)
+    warmups = pd.DataFrame(warmups)
+    curves.to_csv(pilot_dir / "pilot3_welch.csv", index=False)
+    warmups.to_csv(pilot_dir / "pilot3_warmup.csv", index=False)
+
+    warm_used = float(warmups["warmup_kandidat_s"].max())
+    window_rows = []
+    for run in runs.itertuples():
+        frame = raw[raw["run_id"] == run.kasus].copy()
+        start = run.t_mulai_trafik + warm_used
+        for length in (30, 60, 90, 110):
+            if warm_used + length > traffic_s:
+                continue
+            window_rows.append({"topologi": run.topologi, "tingkat_trafik": run.tingkat_trafik, "jendela_s": length,
+                                "repetisi": run.repetisi,
+                                "wcll_pct": window_wcll(frame, run.C_e_mbps * 1e6, start, start + length)})
+    window = pd.DataFrame(window_rows)
+    summary = window.groupby(["topologi", "tingkat_trafik", "jendela_s"])["wcll_pct"].agg(
+        ["mean", "median", "std", "min", "max"]).reset_index()
+    summary["cov_pct"] = summary["std"] / summary["mean"] * 100
+    summary.to_csv(pilot_dir / "pilot3_window.csv", index=False)
+
+    steady_part = series[(series["t_s"] >= warm_used) & (series["t_s"] <= traffic_s)]
+    interval_rows = []
+    for (kasus, topo, level, step), group in steady_part.groupby(["kasus", "topologi", "tingkat_trafik", "interval_s"]):
+        peak = group.groupby("arah")["utilisasi_pct"].mean().idxmax()
+        values = group[group["arah"] == peak]["utilisasi_pct"]
+        interval_rows.append({"kasus": kasus, "topologi": topo, "tingkat_trafik": level, "interval_s": step,
+                              "arah_tertinggi": peak, "rerata_pct": values.mean(), "std_pct": values.std(),
+                              "cv_pct": values.std() / values.mean() * 100, "min_pct": values.min(),
+                              "maks_pct": values.max()})
+    intervals = pd.DataFrame(interval_rows)
+    intervals.to_csv(pilot_dir / "pilot3_interval.csv", index=False)
+
+    draw_welch(curves, warmups, figure_path)
+    return {"warmup": warmups, "jendela": summary, "interval": intervals, "warmup_dipakai_s": warm_used}
+
+
+def draw_welch(curves, warmups, path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    colors = {"A": "#2a78d6", "B": "#c8591b"}
+    styles = {"A": "-", "B": (0, (4, 2))}
+    levels = [lvl for lvl in ("rendah", "sedang", "tinggi") if lvl in set(curves["tingkat_trafik"])]
+    fig, axes = plt.subplots(1, len(levels), figsize=(11, 4), sharex=True, squeeze=False)
+    for ax, level in zip(axes[0], levels):
+        part = curves[(curves["tingkat_trafik"] == level) & (curves["interval_s"] == 1)]
+        for topo, group in part.groupby("topologi"):
+            ax.plot(group["t_s"], group["welch_wcll_pct"], color=colors.get(topo, "#555555"),
+                    linestyle=styles.get(topo, "-"), linewidth=2, label=f"Topologi {topo}")
+        chosen = warmups[(warmups["tingkat_trafik"] == level) & (warmups["interval_s"] == 1)]["warmup_kandidat_s"].max()
+        ax.axvline(chosen, color="#444444", linewidth=1, linestyle=":")
+        ax.annotate(f"mendatar pada {chosen:.0f} s", (chosen, 0.04), xycoords=("data", "axes fraction"),
+                    xytext=(6, 0), textcoords="offset points", fontsize=9, color="#333333")
+        ax.set_title(f"Taraf {level}", fontsize=11, loc="left")
+        ax.set_xlabel("Waktu sejak trafik mulai (detik)", color="#333333")
+        ax.grid(axis="y", color="#e4e4e4", linewidth=0.8)
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.set_ylim(bottom=0)
+    axes[0][0].set_ylabel("WCLL, rerata bergerak Welch (%)", color="#333333")
+    axes[0][0].legend(frameon=False, fontsize=9, loc="center right")
+    fig.tight_layout()
+    fig.savefig(path, dpi=200)
+    plt.close(fig)

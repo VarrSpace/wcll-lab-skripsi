@@ -131,12 +131,22 @@ def cmd_pilot(args):
 
     import pandas as pd
 
-    if args.nomor not in (1, 2):
+    if args.nomor not in (1, 2, 3):
         print(f"Pilot {args.nomor} diimplementasikan saat diminta.", file=sys.stderr)
         return 2
-    table_name = {1: "pilot1_capacity.csv", 2: "pilot2_rates.csv"}[args.nomor]
+    table_name = {1: "pilot1_capacity.csv", 2: "pilot2_rates.csv", 3: "pilot3_durations.csv"}[args.nomor]
     cfg = runner.load_config(args.config_dir)
     out = cfg.data_dir / "pilot"
+    if args.olah:
+        (ROOT / "figures").mkdir(exist_ok=True)
+        result = analysis.pilot3(out, ROOT / "figures" / "pilot3_welch.png")
+        pd.set_option("display.width", 200, "display.max_columns", 30)
+        print(result["warmup"].to_string(index=False))
+        print("warm-up yang dipakai untuk tabel jendela dan interval:", result["warmup_dipakai_s"])
+        print(result["jendela"].round(4).to_string(index=False))
+        print(result["interval"].groupby(["topologi", "tingkat_trafik", "interval_s"])[
+            ["rerata_pct", "cv_pct", "min_pct", "maks_pct"]].mean().round(3).to_string())
+        return 0
     if args.pemecah_seri_cetak:
         pd.DataFrame(runner.tiebreak_rows(cfg, args.topo)).to_csv(sys.stdout, index=False)
         return 0
@@ -173,8 +183,10 @@ def cmd_pilot(args):
     try:
         if args.nomor == 1:
             runner.run_pilot1(cfg, args.topo, args.kapasitas)
-        else:
+        elif args.nomor == 2:
             runner.run_pilot2(cfg, args.topo)
+        else:
+            runner.run_pilot3(cfg, args.topo)
     finally:
         export.give_back_to_sudo_user(out)
     return 0
@@ -254,6 +266,7 @@ def main():
     pilot.add_argument("--pemecah-seri", action="store_true")
     pilot.add_argument("--pemecah-seri-cetak", action="store_true", help=argparse.SUPPRESS)
     pilot.add_argument("--gabung-host", help="log tools/host_monitor.py dari laptop")
+    pilot.add_argument("--olah", action="store_true", help="olah data Pilot 3 menjadi Welch dan tabel")
     pilot.set_defaults(func=cmd_pilot)
 
     for name, stage in (("freeze", "Tahap 5"), ("validate", "Tahap 6"), ("demo", "Tahap 9")):

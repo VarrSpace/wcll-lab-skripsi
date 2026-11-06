@@ -436,6 +436,109 @@ def run_pilot2(cfg, topologies, repetitions=3, window_s=30):
     return rows
 
 
+def pilot3_case(cfg, td, level, rate_mbps, repetition, raw_dir, cpu_log, commit, traffic_s, pre_s=3, post_s=5):
+    """Deret counter dari sebelum trafik mulai sampai sesudah trafik berhenti, k = 0."""
+    import threading
+
+    case = f"{td.name}_{level}_r{repetition:02d}"
+    log_dir = raw_dir / case
+    log_dir.mkdir(parents=True, exist_ok=True)
+    row = {"kasus": case, "topologi": td.name, "tingkat_trafik": level, "repetisi": repetition,
+           "C_e_mbps": td.capacity_mbps, "laju_per_od_mbps": rate_mbps, "durasi_trafik_s": traffic_s,
+           "commit_kode": commit, "galat": ""}
+    samples, sampler_errors = [], []
+    t_start = time.time()
+    mn_cleanup()
+    net = None
+    try:
+        net = topology.build_network(td)
+        ports = topology.port_map(td, net)
+        topology.assert_secure(td)
+        row["startup_s"] = round(time.time() - t_start, 3)
+        time.sleep(5)
+        t_rules = time.time()
+        paths, lost = forwarding.compute_paths(td, [], cfg.od_pairs)
+        if lost:
+            raise RuntimeError(f"OD terputus pada k = 0: {lost}")
+        flows = forwarding.build_flows(td, ports, cfg.od_pairs, paths)
+        forwarding.install_flows(td, flows)
+        forwarding.verify_flows(td, flows)
+        row["pasang_aturan_s"] = round(time.time() - t_rules, 3)
+
+        def sample():
+            try:
+                samples.extend(measurement.run_window(td.switches, ports, case, case,
+                                                      pre_s + traffic_s + post_s, 1))
+            except Exception as exc:
+                sampler_errors.append(f"{type(exc).__name__}: {exc}")
+
+        cfg_case = {"base_port": cfg.traffic.get("base_port", 5201), "laju_mbps": {level: rate_mbps}}
+        run = traffic.TrafficRun(net, td, cfg_case, level, log_dir, case)
+        sampler = threading.Thread(target=sample)
+        sampler.start()
+        time.sleep(pre_s)
+        mpstat = subprocess.Popen(["mpstat", "1", str(traffic_s)], stdout=subprocess.PIPE, text=True,
+                                  env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"})
+        row["t_mulai_jendela"] = time.time()
+        run.start(cfg.od_pairs, set(paths), traffic_s)
+        row["t_mulai_trafik"] = time.time()
+        sampler.join()
+        row["t_akhir_jendela"] = time.time()
+        output = mpstat.communicate()[0]
+        forced = run.stop()
+        time.sleep(2)
+        endpoints, problems = run.results(cfg.od_pairs)
+        row["galat"] = "; ".join(sampler_errors + problems + ([f"dihentikan paksa {forced}"] if forced else []))
+        if samples:
+            export.append_rows(raw_dir, "link_counter_raw.csv", samples)
+        export.append_rows(raw_dir, "traffic_endpoints.csv", endpoints)
+        with open(cpu_log, "a") as fh:
+            fh.write(f"=== {case}\n{output}\n")
+        cpu = parse_mpstat(output)
+        row["vm_idle_min_pct"] = min(c[0] for c in cpu)
+        row["vm_idle_rerata_pct"] = round(sum(c[0] for c in cpu) / len(cpu), 2)
+        row["vm_steal_maks_pct"] = max(c[1] for c in cpu)
+        row["loss_maks_pct"] = max(float(e["loss_pct"]) for e in endpoints if e["loss_pct"] != "")
+    except Exception as exc:
+        row["galat"] = f"{type(exc).__name__}: {exc}"
+    finally:
+        t_cleanup = time.time()
+        if net is not None:
+            try:
+                forwarding.clear_flows(td)
+                net.stop()
+            except Exception as exc:
+                row["galat"] += f" | cleanup: {exc}"
+        mn_cleanup()
+        row["cleanup_s"] = round(time.time() - t_cleanup, 3)
+        row["total_s"] = round(time.time() - t_start, 3)
+    return row
+
+
+def run_pilot3(cfg, topologies, levels=("tinggi", "rendah"), repetitions=5, traffic_s=120):
+    import pandas as pd
+
+    commit, dirty = git_commit()
+    if dirty:
+        raise SystemExit("Kode atau konfigurasi belum di-commit; Pilot 3 ditolak.")
+    out = cfg.data_dir / "pilot"
+    raw_dir = out / "pilot3_raw"
+    if raw_dir.exists():
+        raise SystemExit(f"{raw_dir} sudah ada; data pilot tidak ditimpa.")
+    raw_dir.mkdir(parents=True)
+    rows = []
+    for level in levels:
+        for name in topologies:
+            for rep in range(1, repetitions + 1):
+                row = pilot3_case(cfg, cfg.topo(name), level, cfg.traffic["laju_mbps"][level], rep, raw_dir,
+                                  out / "pilot3_cpu.log", commit, traffic_s)
+                rows.append(row)
+                print({k: row.get(k) for k in ("kasus", "total_s", "vm_idle_min_pct", "loss_maks_pct", "galat")},
+                      flush=True)
+                pd.DataFrame(rows).to_csv(out / "pilot3_durations.csv", index=False)
+    return rows
+
+
 def run_matrix(cfg, scenario_ids=None, levels=None, repetitions=None, allow_dirty=False):
     scenarios = load_scenarios(cfg)
     if scenario_ids:

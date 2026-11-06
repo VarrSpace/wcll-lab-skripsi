@@ -215,6 +215,45 @@ class TrafficTest(unittest.TestCase):
         self.assertEqual(result["loss_pct"], 12.5)
 
 
+class PilotThreeTest(unittest.TestCase):
+    def test_welch_formula_by_hand(self):
+        # w = 1: titik pertama sendiri; berikutnya rerata 3 titik; titik terakhir dibuang.
+        self.assertEqual(analysis.welch_moving_average([1, 2, 3, 4, 5], 1), [1, 2, 3, 4])
+        # w = 2, indeks 1 memakai 3 titik, indeks 2 memakai 5 titik.
+        self.assertEqual(analysis.welch_moving_average([0, 3, 6, 9, 12, 15], 2), [0, 3, 6, 9])
+
+    def test_warmup_is_first_point_after_last_excursion(self):
+        times = list(range(10))
+        smooth = [0, 50, 90, 100, 100, 100, 100, 100, 100, 100]
+        warm, steady = analysis.welch_warmup(times, smooth, steady_from=4, tolerance_pct=1)
+        self.assertEqual(steady, 100)
+        self.assertEqual(warm, 3)
+
+    def test_warmup_ignores_return_within_tolerance_only_after_last_excursion(self):
+        times = list(range(8))
+        smooth = [100, 100, 90, 100, 100, 100, 100, 100]
+        warm, _ = analysis.welch_warmup(times, smooth, steady_from=4, tolerance_pct=1)
+        self.assertEqual(warm, 3)
+
+    def test_interval_series_two_second_step_uses_every_other_sample(self):
+        frame = pd.DataFrame([counter_row("r", "s1-s2", 100 + i, i * 1_250_000, 0) for i in range(5)])
+        one = analysis.interval_series(frame, 100e6, 100.0, 1)
+        two = analysis.interval_series(frame, 100e6, 100.0, 2)
+        forward_one = one[one["arah"] == "s1->s2"]
+        forward_two = two[two["arah"] == "s1->s2"]
+        self.assertEqual(len(forward_one), 4)
+        self.assertEqual(len(forward_two), 2)
+        self.assertAlmostEqual(forward_one["utilisasi_pct"].iloc[0], 10.0)
+        self.assertAlmostEqual(forward_two["utilisasi_pct"].iloc[0], 10.0)
+        self.assertEqual(list(forward_two["t_s"]), [2.0, 4.0])
+
+    def test_window_wcll_uses_only_samples_inside_window(self):
+        rows = [counter_row("r", "s1-s2", t, tx, 0) for t, tx in
+                ((0.0, 0), (10.0, 99_000_000), (20.0, 100_250_000), (30.0, 101_500_000))]
+        # Jendela 10-30 s: 2,5 MB dalam 20 s = 1 Mbit/s = 10% dari 10 Mbit/s.
+        self.assertAlmostEqual(analysis.window_wcll(pd.DataFrame(rows), 10e6, 10.0, 30.0), 10.0)
+
+
 class PilotTest(unittest.TestCase):
     def test_heaviest_failure_keeps_all_od_connected(self):
         class Cfg:
