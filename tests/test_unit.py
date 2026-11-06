@@ -216,6 +216,18 @@ class TrafficTest(unittest.TestCase):
 
 
 class PilotTest(unittest.TestCase):
+    def test_heaviest_failure_keeps_all_od_connected(self):
+        class Cfg:
+            od_pairs = ForwardingTest.OD
+
+            @staticmethod
+            def topo(_):
+                return triangle()
+        # Gagal s1-s3: OD-3 pindah ke s1-s2-s3, s1->s2 membawa OD-1 + OD-3 = 2.
+        link, n = runner.heaviest_single_failure(Cfg, triangle())
+        self.assertEqual(n, 2)
+        self.assertIn(link, [("s1", "s2"), ("s1", "s3")])
+
     def test_parse_mpstat(self):
         text = ("Linux 5.15 (mininet-lab) 11/06/26 _x86_64_ (2 CPU)\n\n"
                 "04:00:00 CPU %usr %nice %sys %iowait %irq %soft %steal %guest %gnice %idle\n"

@@ -131,9 +131,10 @@ def cmd_pilot(args):
 
     import pandas as pd
 
-    if args.nomor != 1:
+    if args.nomor not in (1, 2):
         print(f"Pilot {args.nomor} diimplementasikan saat diminta.", file=sys.stderr)
         return 2
+    table_name = {1: "pilot1_capacity.csv", 2: "pilot2_rates.csv"}[args.nomor]
     cfg = runner.load_config(args.config_dir)
     out = cfg.data_dir / "pilot"
     if args.pemecah_seri_cetak:
@@ -141,7 +142,7 @@ def cmd_pilot(args):
         return 0
     if args.gabung_host:
         host = pd.read_csv(args.gabung_host)
-        table = pd.read_csv(out / "pilot1_capacity.csv")
+        table = pd.read_csv(out / table_name)
         for i, row in table.iterrows():
             part = host[(host["epoch"] >= row["t_mulai_jendela"]) & (host["epoch"] <= row["t_akhir_jendela"])]
             table.loc[i, "host_idle_min_pct"] = part["host_idle_pct"].min()
@@ -150,7 +151,7 @@ def cmd_pilot(args):
             table.loc[i, "qemu_cpu_rerata_pct"] = round(part["qemu_cpu_pct"].mean(), 2)
             table.loc[i, "mem_tersedia_min_mb"] = part["mem_tersedia_mb"].min()
             table.loc[i, "sampel_host"] = len(part)
-        table.to_csv(out / "pilot1_capacity.csv", index=False)
+        table.to_csv(out / table_name, index=False)
         return 0
     if args.pemecah_seri:
         versions = []
@@ -170,7 +171,10 @@ def cmd_pilot(args):
         print(f"baris {len(table)}, stabil {len(set(versions)) == 1}, networkx {networkx.__version__}")
         return 0
     try:
-        runner.run_pilot1(cfg, args.topo, args.kapasitas)
+        if args.nomor == 1:
+            runner.run_pilot1(cfg, args.topo, args.kapasitas)
+        else:
+            runner.run_pilot2(cfg, args.topo)
     finally:
         export.give_back_to_sudo_user(out)
     return 0

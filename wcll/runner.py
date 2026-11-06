@@ -254,18 +254,19 @@ def tiebreak_rows(cfg, topologies):
     return rows
 
 
-def pilot1_case(cfg, td, capacity, ods, rate_mbps, label, window_s, raw_dir, cpu_log, commit):
-    """Satu kasus Pilot 1. Nilai durasi di sini khusus pilot ini, bukan parameter final."""
+def pilot_case(cfg, td, capacity, ods, rate_mbps, label, window_s, raw_dir, cpu_log, commit, repetition=None, failed=()):
+    """Satu kasus pilot. Nilai durasi di sini khusus pilot, bukan parameter final."""
     import pandas as pd
 
     from wcll import analysis
 
     td.capacity_mbps = capacity
-    case = f"{td.name}_C{capacity:g}_{label}"
+    case = f"{td.name}_C{capacity:g}_{label}" + (f"_r{repetition:02d}" if repetition else "")
     log_dir = raw_dir / case
     log_dir.mkdir(parents=True, exist_ok=True)
     row = {"kasus": case, "topologi": td.name, "C_e_mbps": capacity, "uji": label, "jumlah_od": len(ods),
-           "laju_per_od_mbps": rate_mbps, "commit_kode": commit, "galat": ""}
+           "laju_per_od_mbps": rate_mbps, "repetisi": repetition or "",
+           "tautan_gagal": ";".join(f"{a}-{b}" for a, b in failed), "commit_kode": commit, "galat": ""}
     t_start = time.time()
     mn_cleanup()
     net = None
@@ -281,7 +282,8 @@ def pilot1_case(cfg, td, capacity, ods, rate_mbps, label, window_s, raw_dir, cpu
         row["qdisc_host_switch"] = subprocess.run(
             ["tc", "qdisc", "show", "dev", host_iface], capture_output=True, text=True).stdout.strip()[:40]
         time.sleep(5)
-        paths, lost = forwarding.compute_paths(td, [], ods)
+        failure.apply_failures(net, list(failed))
+        paths, lost = forwarding.compute_paths(td, list(failed), ods)
         flows = forwarding.build_flows(td, ports, ods, paths)
         forwarding.install_flows(td, flows)
         forwarding.verify_flows(td, flows)
@@ -327,6 +329,8 @@ def pilot1_case(cfg, td, capacity, ods, rate_mbps, label, window_s, raw_dir, cpu
         row["diterima_total_mbps"] = round(pd.to_numeric(got["laju_diterima_bps"]).sum() / 1e6, 3)
         row["diminta_total_mbps"] = round(rate_mbps * len(ods), 3)
         row["loss_maks_pct"] = pd.to_numeric(got["loss_pct"]).max()
+        row["rasio_diterima_min_pct"] = round(
+            (pd.to_numeric(got["laju_diterima_bps"]) / pd.to_numeric(got["laju_diminta_bps"])).min() * 100, 3)
         ordered = frame.sort_values("timestamp")
         last, first = ordered.groupby("link_id").last(), ordered.groupby("link_id").first()
         row["tx_dropped_ovs"] = int((last["tx_dropped_a"] - first["tx_dropped_a"]
@@ -375,11 +379,60 @@ def run_pilot1(cfg, topologies, capacities, window_s=30):
         for name in topologies:
             for label, ods, rate in (("aliran_tunggal", single, capacity * 1.05),
                                      ("trafik_tinggi", cfg.od_pairs, traffic.rate_for_target(target, capacity, n_max))):
-                row = pilot1_case(cfg, cfg.topo(name), capacity, ods, rate, label, window_s, raw_dir, cpu_log, commit)
+                row = pilot_case(cfg, cfg.topo(name), capacity, ods, rate, label, window_s, raw_dir, cpu_log, commit)
                 rows.append(row)
                 print({k: row.get(k) for k in ("kasus", "utilisasi_tertinggi_pct", "vm_idle_min_pct", "loss_maks_pct",
                                                "r_od_ping_pct", "galat")}, flush=True)
                 pd.DataFrame(rows).to_csv(out / "pilot1_capacity.csv", index=False)
+    return rows
+
+
+def heaviest_single_failure(cfg, td):
+    """Kegagalan k = 1 tanpa OD terputus dengan n terbesar; khusus uji CPU Pilot 2."""
+    unit = {od["id"]: 1 for od in cfg.od_pairs}
+    best, best_n = None, -1
+    for a, b, _ in td.links:
+        paths, lost = forwarding.compute_paths(td, [(a, b)], cfg.od_pairs)
+        if lost:
+            continue
+        n = int(max(traffic.demanded_load(paths, unit).values()))
+        if n > best_n:
+            best, best_n = (a, b), n
+    return best, best_n
+
+
+def run_pilot2(cfg, topologies, repetitions=3, window_s=30):
+    import pandas as pd
+
+    commit, dirty = git_commit()
+    if dirty:
+        raise SystemExit("Kode atau konfigurasi belum di-commit; Pilot 2 ditolak.")
+    out = cfg.data_dir / "pilot"
+    raw_dir = out / "pilot2_raw"
+    if raw_dir.exists():
+        raise SystemExit(f"{raw_dir} sudah ada; data pilot tidak ditimpa.")
+    raw_dir.mkdir(parents=True)
+    cpu_log = out / "pilot2_cpu.log"
+    rows = []
+
+    def record(row):
+        rows.append(row)
+        print({k: row.get(k) for k in ("kasus", "utilisasi_tertinggi_pct", "loss_maks_pct", "rasio_diterima_min_pct",
+                                       "vm_idle_min_pct", "galat")}, flush=True)
+        pd.DataFrame(rows).to_csv(out / "pilot2_rates.csv", index=False)
+
+    for name in topologies:
+        capacity = cfg.topo(name).capacity_mbps
+        for level, rate in cfg.traffic["laju_mbps"].items():
+            for rep in range(1, repetitions + 1):
+                record(pilot_case(cfg, cfg.topo(name), capacity, cfg.od_pairs, rate, level, window_s, raw_dir, cpu_log,
+                                  commit, repetition=rep))
+    for name in topologies:
+        td = cfg.topo(name)
+        link, n = heaviest_single_failure(cfg, td)
+        print(f"Uji CPU {name}: gagal {link}, n = {n}", flush=True)
+        record(pilot_case(cfg, cfg.topo(name), td.capacity_mbps, cfg.od_pairs, cfg.traffic["laju_mbps"]["tinggi"],
+                          "uji_cpu_k1", window_s, raw_dir, cpu_log, commit, failed=(link,)))
     return rows
 
 
