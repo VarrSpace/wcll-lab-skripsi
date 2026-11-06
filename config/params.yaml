@@ -1,10 +1,9 @@
-# Parameter final ditetapkan pengguna dari Pilot 1-5, lalu di-commit sebagai
-# "parameter final hasil pilot". Selama masih TODO, run penuh ditolak.
-stabilisasi_s: TODO      # batas metode: >= 5 (RFC 2544 s.23)
-warmup_s: TODO           # Pilot 3, metode Welch
-jendela_s: TODO          # batas metode: >= 60 (RFC 2544 s.24)
-interval_sampling_s: TODO # Pilot 3, menguji 1 dan 2 detik
-jeda_pasca_trafik_s: TODO # batas metode: >= 2 (RFC 2544 s.23)
+# Nilai diputuskan pengguna dari hasil pilot. Commit akhir: "parameter final hasil pilot".
+stabilisasi_s: 5         # batas metode >= 5 (RFC 2544 s.23)
+warmup_s: 15             # Pilot 3, metode Welch: kurva mendatar pada 6,5-14,5 s
+jendela_s: 60            # Pilot 3; batas metode >= 60 (RFC 2544 s.24)
+interval_sampling_s: 1   # Pilot 3
+jeda_pasca_trafik_s: 2   # batas metode >= 2 (RFC 2544 s.23)
 repetisi: TODO           # Pilot 4
 kisi_theta_pct: TODO     # Pilot 5
 toleransi_seri_pct: TODO # selisih utilisasi yang dianggap seri untuk CLF dan link_wcll

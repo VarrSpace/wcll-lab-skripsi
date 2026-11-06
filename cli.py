@@ -131,12 +131,21 @@ def cmd_pilot(args):
 
     import pandas as pd
 
-    if args.nomor not in (1, 2, 3):
+    if args.nomor not in (1, 2, 3, 4):
         print(f"Pilot {args.nomor} diimplementasikan saat diminta.", file=sys.stderr)
         return 2
-    table_name = {1: "pilot1_capacity.csv", 2: "pilot2_rates.csv", 3: "pilot3_durations.csv"}[args.nomor]
+    table_name = {1: "pilot1_capacity.csv", 2: "pilot2_rates.csv", 3: "pilot3_durations.csv", 4: "pilot4_runs.csv"}[args.nomor]
     cfg = runner.load_config(args.config_dir)
     out = cfg.data_dir / "pilot"
+    if args.olah and args.nomor == 4:
+        result = runner.pilot4_report(cfg, args.topo)
+        pd.set_option("display.width", 220, "display.max_columns", 30)
+        print(result["ringkasan"].round(4).to_string(index=False))
+        print(result["batas"])
+        print(result["anggaran"].to_string(index=False))
+        print(result["seri"].groupby("n_aliran")["rentang_poin"].describe(percentiles=[0.5, 0.99]).round(4).to_string())
+        print(result["runs"][["startup_s", "cleanup_s", "total_s", "vm_idle_min_pct"]].describe().loc[["mean", "min", "max"]].round(2).to_string())
+        return 0
     if args.olah:
         (ROOT / "figures").mkdir(exist_ok=True)
         result = analysis.pilot3(out, ROOT / "figures" / "pilot3_welch.png")
@@ -185,8 +194,10 @@ def cmd_pilot(args):
             runner.run_pilot1(cfg, args.topo, args.kapasitas)
         elif args.nomor == 2:
             runner.run_pilot2(cfg, args.topo)
-        else:
+        elif args.nomor == 3:
             runner.run_pilot3(cfg, args.topo)
+        else:
+            runner.run_pilot4(cfg, args.topo)
     finally:
         export.give_back_to_sudo_user(out)
     return 0
@@ -266,7 +277,7 @@ def main():
     pilot.add_argument("--pemecah-seri", action="store_true")
     pilot.add_argument("--pemecah-seri-cetak", action="store_true", help=argparse.SUPPRESS)
     pilot.add_argument("--gabung-host", help="log tools/host_monitor.py dari laptop")
-    pilot.add_argument("--olah", action="store_true", help="olah data Pilot 3 menjadi Welch dan tabel")
+    pilot.add_argument("--olah", action="store_true", help="olah data Pilot 3 atau 4 menjadi tabel")
     pilot.set_defaults(func=cmd_pilot)
 
     for name, stage in (("freeze", "Tahap 5"), ("validate", "Tahap 6"), ("demo", "Tahap 9")):

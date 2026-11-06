@@ -215,6 +215,34 @@ class TrafficTest(unittest.TestCase):
         self.assertEqual(result["loss_pct"], 12.5)
 
 
+class PilotFourTest(unittest.TestCase):
+    def test_statistics_by_hand(self):
+        # 2, 4, 6: rerata 4, median 4, s = 2, CoV 50%, IK = 4,303 x 2 / akar 3 = 4,969.
+        stats = runner.repetition_statistics([2, 4, 6])
+        self.assertEqual((stats["rerata_pct"], stats["median_pct"], stats["std_pct"]), (4, 4, 2))
+        self.assertAlmostEqual(stats["cov_pct"], 50)
+        self.assertAlmostEqual(stats["ik95_setengah_pct"], 4.9687, places=3)
+
+    def test_median_stability_needs_five_values_and_small_change(self):
+        self.assertFalse(runner.median_is_stable([50, 50, 50, 50]))
+        self.assertTrue(runner.median_is_stable([50, 50, 50, 50, 50.1]))
+        self.assertFalse(runner.median_is_stable([50, 60, 70, 80, 90]))
+
+    def test_criterion_rejects_high_cov(self):
+        self.assertFalse(runner.repetition_criterion_met([40, 60, 40, 60, 40, 60]))
+        self.assertTrue(runner.repetition_criterion_met([50, 50.1, 49.9, 50, 50, 50.1]))
+
+    def test_scenario_budget_on_candidates_by_hand(self):
+        config = Path(__file__).resolve().parent.parent / "config"
+        limits = runner.scenario_budget(topology.TopologyDef.load(config / "topo_A.yaml"),
+                                        topology.TopologyDef.load(config / "topo_B.yaml"))
+        # A: 4 bridge + s1-s2 = 5 kritis, 3 non-kritis. B: 8 anggota potongan (sudah termasuk s1-s2), 2 non-kritis.
+        self.assertEqual(limits["A"], {"tautan_kritis": 5, "tautan_non_kritis": 3, "n_1": 8, "maks_kritis_kritis": 10,
+                                       "maks_kritis_acak": 15, "maks_acak_acak": 3})
+        self.assertEqual(limits["B"], {"tautan_kritis": 8, "tautan_non_kritis": 2, "n_1": 10, "maks_kritis_kritis": 28,
+                                       "maks_kritis_acak": 16, "maks_acak_acak": 1})
+
+
 class PilotThreeTest(unittest.TestCase):
     def test_welch_formula_by_hand(self):
         # w = 1: titik pertama sendiri; berikutnya rerata 3 titik; titik terakhir dibuang.

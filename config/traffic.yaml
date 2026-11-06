@@ -1,5 +1,5 @@
 # Kandidat Tahap 3 untuk Pilot 2. Himpunan dan proporsi laju sama untuk A dan B.
-# Laju = target x C_e / n_maks = target x 50 / 4. Masih kandidat untuk diuji Pilot 2, belum final.
+# Laju = target x C_e / n_maks = target x 50 / 4. Diputuskan pengguna dari hasil Pilot 2.
 base_port: 5201
 pasangan_od:
   - {id: OD-1, src: h5, dst: h7}

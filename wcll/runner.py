@@ -539,6 +539,206 @@ def run_pilot3(cfg, topologies, levels=("tinggi", "rendah"), repetitions=5, traf
     return rows
 
 
+# Nilai t 0,975 untuk derajat bebas 1-29 (tabel distribusi t baku).
+T_975 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
+         2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045]
+
+
+def repetition_statistics(values):
+    """Rerata, median, simpangan baku, CoV, dan setengah lebar IK 95% (distribusi t) untuk n >= 2."""
+    import statistics
+
+    n = len(values)
+    mean = statistics.mean(values)
+    std = statistics.stdev(values)
+    half = T_975[n - 2] * std / n ** 0.5 if n <= 30 else 1.96 * std / n ** 0.5
+    return {"n": n, "rerata_pct": mean, "median_pct": statistics.median(values), "std_pct": std,
+            "cov_pct": std / mean * 100 if mean else float("nan"), "ik95_setengah_pct": half}
+
+
+def median_is_stable(values, lookback=5, tolerance_pct=0.5):
+    """Median dianggap stabil bila median n, n-1, ..., n-lookback+1 berbeda paling banyak toleransi."""
+    import statistics
+
+    if len(values) < lookback:
+        return False
+    medians = [statistics.median(values[:len(values) - i]) for i in range(lookback)]
+    return (max(medians) - min(medians)) / statistics.median(values) * 100 <= tolerance_pct
+
+
+def repetition_criterion_met(values, cov_limit=2.0):
+    return len(values) >= 2 and repetition_statistics(values)["cov_pct"] <= cov_limit and median_is_stable(values)
+
+
+def scenario_budget(td_a, td_b, top_link="s1-s2"):
+    """n_1,T dan batas m per kelas dari rumus panduan; tautan tertinggi baseline dari data."""
+    result = {}
+    for td in (td_a, td_b):
+        g = td.graph()
+        critical = topology.bridges(g) | topology.min_cut_union(g)[2] | {top_link}
+        others = [g.edges[e]["link_id"] for e in g.edges() if g.edges[e]["link_id"] not in critical]
+        c, o = len(critical), len(others)
+        result[td.name] = {"tautan_kritis": c, "tautan_non_kritis": o, "n_1": c + min(c, o),
+                           "maks_kritis_kritis": c * (c - 1) // 2, "maks_kritis_acak": c * o,
+                           "maks_acak_acak": o * (o - 1) // 2}
+    return result
+
+
+def pilot4_conditions(cfg, topologies):
+    """Baseline dan kondisi terberat yang diukur, keduanya taraf tinggi."""
+    out = []
+    for name in topologies:
+        td = cfg.topo(name)
+        link, _ = heaviest_single_failure(cfg, td)
+        out.append({"scenario_id": f"{name}-k0", "topologi": name, "k": "0", "tautan_gagal": "", "seed": ""})
+        out.append({"scenario_id": f"{name}-k1-terberat", "topologi": name, "k": "1",
+                    "tautan_gagal": topology.link_id(*link), "seed": ""})
+    return out
+
+
+def run_pilot4(cfg, topologies, minimum=10, maximum=30, level="tinggi"):
+    """Tambah repetisi sampai kriteria terpenuhi, minimal `minimum`, batas atas `maximum`. Bisa dilanjutkan."""
+    from dataclasses import replace
+
+    import pandas as pd
+
+    from wcll import analysis
+
+    commit, dirty = git_commit()
+    if dirty:
+        raise SystemExit("Kode atau konfigurasi belum di-commit; Pilot 4 ditolak.")
+    base = cfg.data_dir / "pilot" / "pilot4_raw"
+    local = replace(cfg, data_dir=base, logs_dir=base / "logs")
+    capacity = None
+    failures = 0
+    for scenario in pilot4_conditions(cfg, topologies):
+        td = cfg.topo(scenario["topologi"])
+        capacity = td.capacity_bps()
+        rep = 0
+        while True:
+            history = done_run_ids(local)
+            rep = sum(1 for rid, note in history.items()
+                      if rid.startswith(f"{scenario['scenario_id']}_{level}_") and not note.startswith("GAGAL"))
+            values = pilot4_values(local, scenario["scenario_id"], level, capacity) if rep else []
+            if rep >= maximum or (rep >= minimum and repetition_criterion_met(values)):
+                print(f"{scenario['scenario_id']}: berhenti pada n = {rep}", flush=True)
+                break
+            attempts = sum(1 for rid in history if rid.startswith(f"{scenario['scenario_id']}_{level}_"))
+            run_id = f"{scenario['scenario_id']}_{level}_r{attempts + 1:02d}"
+            result = run_one(local, scenario, level, rep + 1, run_id, commit)
+            print(f"{run_id}: {'GAGAL ' + result['error'] if result['error'] else 'ok'} ({result['durasi_s']:.1f} s)",
+                  flush=True)
+            if result["error"]:
+                failures += 1
+                if failures >= 3:
+                    raise SystemExit("Tiga run gagal; Pilot 4 dihentikan untuk diperiksa.")
+    return local
+
+
+def pilot4_values(local, scenario_id, level, capacity_bps):
+    import pandas as pd
+
+    from wcll import analysis
+
+    meta = pd.read_csv(local.raw_dir() / "run_metadata.csv", dtype={"catatan": str}).fillna({"catatan": ""})
+    meta = meta[(meta["scenario_id"] == scenario_id) & (meta["tingkat_trafik"] == level)
+                & ~meta["catatan"].str.startswith("GAGAL")]
+    raw = pd.read_csv(local.raw_dir() / "link_counter_raw.csv")
+    raw = raw[raw["run_id"].isin(meta["run_id"])]
+    util = analysis.utilization_from_counters(raw, {r: capacity_bps for r in meta["run_id"]})
+    peak = util.groupby("run_id")["utilisasi_pct"].max()
+    return [float(peak[r]) for r in meta["run_id"]]
+
+
+def pilot4_report(cfg, topologies, level="tinggi", budget_hours=(4, 8, 12, 24, 48)):
+    """Tabel CoV per n, durasi run, kebisingan antar-tautan setara, dan anggaran skenario."""
+    from dataclasses import replace
+    from datetime import datetime
+
+    import pandas as pd
+
+    from wcll import analysis
+
+    out = cfg.data_dir / "pilot"
+    base = out / "pilot4_raw"
+    local = replace(cfg, data_dir=base, logs_dir=base / "logs")
+    meta = pd.read_csv(local.raw_dir() / "run_metadata.csv", dtype={"catatan": str}).fillna({"catatan": ""})
+    good = meta[~meta["catatan"].str.startswith("GAGAL")]
+    rows, picks, run_rows, spread_rows = [], [], [], []
+    for scenario in pilot4_conditions(cfg, topologies):
+        capacity = cfg.topo(scenario["topologi"]).capacity_bps()
+        values = pilot4_values(local, scenario["scenario_id"], level, capacity)
+        pick = None
+        for n in range(2, len(values) + 1):
+            stats = repetition_statistics(values[:n])
+            met = repetition_criterion_met(values[:n])
+            rows.append({"scenario_id": scenario["scenario_id"], "tautan_gagal": scenario["tautan_gagal"],
+                         "median_stabil": median_is_stable(values[:n]), "kriteria_terpenuhi": met, **stats})
+            if met and pick is None:
+                pick = n
+        picks.append({"scenario_id": scenario["scenario_id"], "n_dijalankan": len(values),
+                      "repetisi_terkecil_memenuhi": pick, **repetition_statistics(values)})
+    pd.DataFrame(rows).to_csv(out / "pilot4_cov.csv", index=False)
+    picks = pd.DataFrame(picks)
+    picks.to_csv(out / "pilot4_ringkasan.csv", index=False)
+
+    raw = pd.read_csv(local.raw_dir() / "link_counter_raw.csv")
+    raw = raw[raw["run_id"].isin(good["run_id"])]
+    for run in good.itertuples():
+        info = json.loads((local.raw_dir() / "paths" / f"{run.run_id}.json").read_text())
+        unit = {od: 1 for od in info["paths"]}
+        load = traffic.demanded_load(info["paths"], unit)
+        capacity = cfg.topo(run.topologi).capacity_bps()
+        util = analysis.utilization_from_counters(raw[raw["run_id"] == run.run_id], {run.run_id: capacity})
+        by_dir = util.set_index("arah")["utilisasi_pct"]
+        groups = {}
+        for (a, b), n in load.items():
+            groups.setdefault(int(n), []).append(by_dir[f"{a}->{b}"])
+        for n, members in groups.items():
+            if len(members) > 1:
+                spread_rows.append({"run_id": run.run_id, "n_aliran": n, "jumlah_arah": len(members),
+                                    "rentang_poin": max(members) - min(members)})
+        timeline = json.loads((local.logs_dir / run.run_id / "linimasa.json").read_text())
+        epoch = {k: datetime.fromisoformat(v).timestamp() for k, v in timeline.items()}
+        cpu = parse_mpstat((local.logs_dir / run.run_id / "mpstat.log").read_text())
+        run_rows.append({"kasus": run.run_id, "scenario_id": run.scenario_id, "t_mulai_jendela": epoch["6_jendela_pengukuran"],
+                         "t_akhir_jendela": epoch["7_henti_trafik"], "startup_s": epoch["2_stabilisasi"] - epoch["1_startup"],
+                         "cleanup_s": epoch["selesai"] - epoch["8_cleanup"], "total_s": epoch["selesai"] - epoch["1_startup"],
+                         "vm_idle_min_pct": min(c[0] for c in cpu), "vm_steal_maks_pct": max(c[1] for c in cpu)})
+    runs = pd.DataFrame(run_rows)
+    runs.to_csv(out / "pilot4_runs.csv", index=False)
+    spread = pd.DataFrame(spread_rows)
+    spread.to_csv(out / "pilot4_seri.csv", index=False)
+
+    limits = scenario_budget(cfg.topo("A"), cfg.topo("B"))
+    t_run = runs["total_s"].mean()
+    r_used = int(picks["repetisi_terkecil_memenuhi"].max()) if picks["repetisi_terkecil_memenuhi"].notna().all() else None
+    budget = []
+    if r_used:
+        for hours in budget_hours:
+            m_cap = min(limits[t]["maks_kritis_kritis"] for t in limits)
+            ka_cap = min(limits[t]["maks_kritis_acak"] for t in limits)
+            n1a, n1b = limits["A"]["n_1"], limits["B"]["n_1"]
+            # acak+acak dibatasi kombinasi yang ada; m berlaku untuk kritis+kritis dan kritis+acak.
+            aa = min(limits[t]["maks_acak_acak"] for t in limits)
+            best = None
+            for m in range(1, min(m_cap, ka_cap) + 1):
+                aa_used = min(m, aa)
+                n_run = 3 * r_used * ((1 + n1a + 2 * m + aa_used) + (1 + n1b + 2 * m + aa_used))
+                if n_run * t_run <= hours * 3600:
+                    best = (m, aa_used, n_run)
+            row = {"W_jam": hours, "repetisi": r_used, "t_run_s": round(t_run, 1), "n_1_A": n1a, "n_1_B": n1b}
+            if best:
+                row.update({"m_kritis_kritis_dan_kritis_acak": best[0], "acak_acak": best[1], "N_run": best[2],
+                            "durasi_jam": round(best[2] * t_run / 3600, 2)})
+            else:
+                row.update({"m_kritis_kritis_dan_kritis_acak": "", "acak_acak": "", "N_run": "",
+                            "durasi_jam": "tidak cukup untuk m = 1"})
+            budget.append(row)
+    pd.DataFrame(budget).to_csv(out / "pilot4_budget.csv", index=False)
+    return {"ringkasan": picks, "batas": limits, "anggaran": pd.DataFrame(budget), "runs": runs, "seri": spread}
+
+
 def run_matrix(cfg, scenario_ids=None, levels=None, repetitions=None, allow_dirty=False):
     scenarios = load_scenarios(cfg)
     if scenario_ids:
