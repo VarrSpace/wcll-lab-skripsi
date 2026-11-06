@@ -215,6 +215,30 @@ class TrafficTest(unittest.TestCase):
         self.assertEqual(result["loss_pct"], 12.5)
 
 
+class ValidationTest(unittest.TestCase):
+    def test_parse_ports_desc_and_down_markers(self):
+        text = ("OFPST_PORT_DESC reply (OF1.3) (xid=0x2):\n"
+                " 1: addr:aa\n     config:     0\n     state:      LIVE\n"
+                " 2: addr:bb\n     config:     PORT_DOWN\n     state:      LINK_DOWN\n"
+                " LOCAL: addr:cc\n     config:     PORT_DOWN\n     state:      LINK_DOWN\n")
+        blocks = runner.parse_ports_desc(text)
+        self.assertEqual(set(blocks), {1, 2})
+        self.assertFalse(runner.port_is_down(blocks[1]))
+        self.assertTrue(runner.port_is_down(blocks[2]))
+
+    def test_parse_tc_dropped_sums_per_interface(self):
+        text = ("== s1-eth2\nqdisc htb 5: root\n Sent 10 bytes 1 pkt (dropped 3, overlimits 0 requeues 0)\n"
+                "== s2-eth2\nqdisc htb 5: root\n Sent 10 bytes 1 pkt (dropped 0, overlimits 0 requeues 0)\n"
+                "qdisc pfifo 10: parent 5:1\n Sent 1 bytes 1 pkt (dropped 2, overlimits 0 requeues 0)\n")
+        self.assertEqual(runner.parse_tc_dropped(text), {"s1-eth2": 3, "s2-eth2": 2})
+
+    def test_lowest_received_ignores_disconnected_od(self):
+        rows = [{"laju_diterima_bps": 990, "laju_diminta_bps": 1000}, {"laju_diterima_bps": "", "laju_diminta_bps": 1000},
+                {"laju_diterima_bps": 999, "laju_diminta_bps": 1000}]
+        self.assertEqual(runner.lowest_received_pct(rows), 99.0)
+        self.assertIsNone(runner.lowest_received_pct([{"laju_diterima_bps": "", "laju_diminta_bps": 1}]))
+
+
 class ScenarioTest(unittest.TestCase):
     CONFIG = Path(__file__).resolve().parent.parent / "config"
 

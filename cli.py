@@ -266,6 +266,20 @@ def cmd_freeze(args):
     return 0
 
 
+def cmd_validate(args):
+    cfg = runner.load_config(args.config_dir)
+    if args.gabung_host:
+        print(runner.validation_host_merge(cfg, args.topo, args.gabung_host))
+        return 0
+    try:
+        rows = runner.run_validation(cfg, args.topo)
+    finally:
+        export.give_back_to_sudo_user(ROOT / "evidence")
+    failed = [r for r in rows if r["status"] != "LULUS"]
+    print(f"Butir: {len(rows)}, gagal: {len(failed)}")
+    return 1 if failed else 0
+
+
 def cmd_run(args):
     cfg = runner.load_config(args.config_dir)
     scenario_ids = None if args.all else args.scenario
@@ -351,7 +365,12 @@ def main():
     freeze.add_argument("--acak-acak", type=int, default=1)
     freeze.set_defaults(func=cmd_freeze)
 
-    for name, stage in (("validate", "Tahap 6"), ("demo", "Tahap 9")):
+    validate = sub.add_parser("validate", help="validasi implementasi dan pengukuran (Tabel 3.10)")
+    validate.add_argument("--topo", nargs="+", default=["A", "B"])
+    validate.add_argument("--gabung-host", help="log tools/host_monitor.py dari laptop")
+    validate.set_defaults(func=cmd_validate)
+
+    for name, stage in (("demo", "Tahap 9"),):
         placeholder = sub.add_parser(name, help=f"diimplementasikan pada {stage}")
         placeholder.add_argument("rest", nargs=argparse.REMAINDER)
         placeholder.set_defaults(func=not_yet(stage))

@@ -1,6 +1,7 @@
 """Experiment Runner (Tabel 3.7, Bab 3.7.2): linimasa delapan langkah satu run."""
 import csv
 import json
+import re
 import subprocess
 import time
 from dataclasses import dataclass
@@ -13,6 +14,8 @@ from wcll import export, failure, forwarding, measurement, topology, traffic
 
 ROOT = Path(__file__).resolve().parent.parent
 CLIENT_MARGIN_S = 3  # trafik harus tetap berjalan sampai jendela pengukuran selesai
+# Pengaman fidelity. Run sehat pada linimasa final minimal 99,90%; saat CPU laptop terganggu 99,72% dan 74%.
+MIN_RECEIVED_PCT = 99.8
 
 
 def find_todos(obj, prefix=""):
@@ -113,6 +116,13 @@ def mn_cleanup():
     subprocess.call(["mn", "-c"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def lowest_received_pct(endpoint_rows):
+    """Rasio terendah laju diterima terhadap diminta; OD terputus (kosong) dilewati."""
+    ratios = [float(r["laju_diterima_bps"]) / float(r["laju_diminta_bps"]) * 100
+              for r in endpoint_rows if r["laju_diterima_bps"] != ""]
+    return min(ratios) if ratios else None
+
+
 def run_one(cfg, scenario, level, repetition, run_id, commit, note=""):
     params = cfg.params
     td = cfg.topo(scenario["topologi"])
@@ -175,6 +185,9 @@ def run_one(cfg, scenario, level, repetition, run_id, commit, note=""):
         endpoint_rows, problems = traffic_run.results(cfg.od_pairs)
         if problems:
             notes.append("iperf3: " + "; ".join(problems))
+        low = lowest_received_pct(endpoint_rows)
+        if low is not None and low < MIN_RECEIVED_PCT:
+            notes.append(f"PERIKSA: laju diterima minimum {low:.2f}% di bawah {MIN_RECEIVED_PCT}%")
     except Exception as exc:  # run gagal tetap dicatat, tidak dihapus
         error = f"{type(exc).__name__}: {exc}"
         if traffic_run is not None:
@@ -764,6 +777,270 @@ def run_pilot5(cfg, topologies, levels=("rendah", "sedang"), repetitions=5):
                     if failures >= 3:
                         raise SystemExit("Tiga run gagal; Pilot 5 dihentikan untuk diperiksa.")
     return local
+
+
+# Validasi Tahap 6 (Tabel 3.10) -----------------------------------------------------------------
+
+
+def parse_ports_desc(text):
+    """{nomor_port: teks blok} dari dump-ports-desc --no-names."""
+    blocks, current = {}, None
+    for line in text.splitlines():
+        match = re.match(r"\s*(\d+|LOCAL)(?:\([^)]*\))?:", line)
+        if match:
+            current = match.group(1)
+            blocks[current] = line
+        elif current is not None:
+            blocks[current] += "\n" + line
+    return {int(k): v for k, v in blocks.items() if k.isdigit()}
+
+
+def port_is_down(block):
+    return "LINK_DOWN" in block or "PORT_DOWN" in block
+
+
+def parse_tc_dropped(text):
+    """Jumlah paket dibuang per antarmuka dari berkas tc_qdisc.txt."""
+    dropped, iface = {}, None
+    for line in text.splitlines():
+        if line.startswith("== "):
+            iface = line[3:].strip()
+            dropped[iface] = 0
+        else:
+            match = re.search(r"dropped (\d+)", line)
+            if match and iface:
+                dropped[iface] += int(match.group(1))
+    return dropped
+
+
+def validate_scenario(cfg, td, scenario, evidence, commit):
+    """Topologi, keterjangkauan, kegagalan, aturan, dan trafik di jalur baru untuk satu skenario."""
+    import pandas as pd
+
+    sid = scenario["scenario_id"]
+    failed = failure.parse_failed_links(scenario["tautan_gagal"])
+    items = []
+    mn_cleanup()
+    net = topology.build_network(td)
+    try:
+        ports = topology.port_map(td, net)
+        if not failed:
+            links = {l["link_id"] for l in ports["links"]}
+            expected = {topology.link_id(a, b) for a, b, _ in td.links}
+            hosts_ok = set(ports["hosts"]) == set(td.hosts) and set(net.switches and [s.name for s in net.switches]) == set(td.switches)
+            show = subprocess.check_output(["ovs-vsctl", "show"], text=True)
+            (evidence / f"topo_{td.name}_ports.txt").write_text(json.dumps(ports, indent=1) + "\n\n" + show)
+            items.append(("Topologi terbangun", links == expected and hosts_ok,
+                          f"{len(net.switches)} switch, {len(links)} tautan, {len(ports['hosts'])} host",
+                          f"topo_{td.name}_ports.txt"))
+            modes = {sw: topology.get_fail_mode(sw) for sw in td.switches}
+            (evidence / f"failmode_{td.name}.txt").write_text(json.dumps(modes, indent=1))
+            items.append(("Mode kegagalan", set(modes.values()) == {"secure"}, f"{len(modes)} switch secure",
+                          f"failmode_{td.name}.txt"))
+        time.sleep(cfg.params["stabilisasi_s"])
+        failure.apply_failures(net, failed)
+        paths, lost = forwarding.compute_paths(td, failed, cfg.od_pairs)
+        flows = forwarding.build_flows(td, ports, cfg.od_pairs, paths)
+        forwarding.install_flows(td, flows)
+        raw_flows = forwarding.verify_flows(td, flows)
+        (evidence / f"paths_{sid}.json").write_text(json.dumps({"paths": paths, "unreachable": lost}, indent=1))
+        (evidence / f"flows_{sid}.txt").write_text("\n".join(f"== {k}\n{v}" for k, v in raw_flows.items()))
+        items.append((f"Jalur dan aturan ({sid})", True, f"{len(flows)} aturan cocok, OD terputus: {lost or '-'}",
+                      f"paths_{sid}.json, flows_{sid}.txt"))
+        if failed:
+            lines, ok, marks = [], True, set()
+            for a, b in failed:
+                link = next(l for l in ports["links"] if l["link_id"] == topology.link_id(a, b))
+                for sw, port, iface in ((a, link["ovs_port_a"], link["iface_a"]), (b, link["ovs_port_b"], link["iface_b"])):
+                    text = subprocess.check_output(forwarding.OFCTL + ["dump-ports-desc", sw], text=True)
+                    block = parse_ports_desc(text).get(port, "")
+                    ip_line = subprocess.run(["ip", "-br", "link", "show", iface], capture_output=True, text=True).stdout
+                    ok = ok and port_is_down(block) and " DOWN " in f" {ip_line} "
+                    marks |= {m for m in ("LINK_DOWN", "PORT_DOWN") if m in block}
+                    lines.append(f"== {sw} port {port} ({iface})\n{block}\nip link: {ip_line}")
+            (evidence / f"fail_{sid}.txt").write_text("\n".join(lines))
+            items.append((f"Kegagalan tautan ({sid})", ok, f"penanda: {', '.join(sorted(marks)) or 'tidak ada'}",
+                          f"fail_{sid}.txt"))
+
+        ok, reply_ok = True, 0
+        for od in cfg.od_pairs:
+            reply = net[od["src"]].cmd(f"ping -c 2 -W 2 {td.host_ip(od['dst'])}")
+            reach = " 0% packet loss" in reply
+            reply_ok += reach
+            ok = ok and (reach == (od["id"] in paths))
+        tested = len(cfg.od_pairs)
+        r_od = (tested - len(lost)) / tested * 100
+        pd.DataFrame([{"scenario_id": sid, "pasangan_diuji": tested, "pasangan_terjangkau": tested - len(lost),
+                       "r_od_pct": r_od, "ping_berhasil": reply_ok, "daftar_pasangan_terputus": ";".join(lost)}]).to_csv(
+            evidence / f"reachability_{sid}.csv", index=False)
+        if not failed:
+            items.append(("Keterjangkauan baseline", ok and r_od == 100, f"R_OD {r_od:g}%, ping {reply_ok}/{tested}",
+                          f"reachability_{sid}.csv"))
+        else:
+            items.append((f"R_OD graf cocok ping ({sid})", ok, f"R_OD {r_od:g}%, ping {reply_ok}/{tested}",
+                          f"reachability_{sid}.csv"))
+
+        cfg_case = {"base_port": cfg.traffic.get("base_port", 5201), "laju_mbps": {"tinggi": cfg.traffic["laju_mbps"]["tinggi"]}}
+        log_dir = evidence / "traffic" / sid
+        run = traffic.TrafficRun(net, td, cfg_case, "tinggi", log_dir, sid)
+        run.start(cfg.od_pairs, set(paths), 15)
+        time.sleep(3)
+        samples = measurement.run_window(td.switches, ports, sid, sid, 10, 1)
+        run.stop()
+        export.append_rows(evidence, "link_counter_raw.csv", samples)
+        frame = pd.DataFrame(samples).sort_values("timestamp")
+        for col in ("tx_bytes_a", "tx_bytes_b", "rx_bytes_a", "rx_bytes_b"):
+            frame[col] = pd.to_numeric(frame[col])
+        first, last = frame.groupby("link_id").first(), frame.groupby("link_id").last()
+        delta = {}
+        for link in ports["links"]:
+            lid = link["link_id"]
+            delta[(link["endpoint_a"], link["endpoint_b"])] = last.loc[lid, "tx_bytes_a"] - first.loc[lid, "tx_bytes_a"]
+            delta[(link["endpoint_b"], link["endpoint_a"])] = last.loc[lid, "tx_bytes_b"] - first.loc[lid, "tx_bytes_b"]
+        used = traffic.demanded_load(paths, {o: 1 for o in paths})
+        new_ok = all(delta[d] > 0 for d in used)
+        fail_ok = all(delta[(a, b)] == 0 and delta[(b, a)] == 0 for a, b in failed)
+        items.append((f"Trafik melewati jalur ({sid})", new_ok and fail_ok,
+                      f"{len(used)} arah terpakai bertambah; tautan gagal tidak bertambah: {fail_ok if failed else 'n/a'}",
+                      "link_counter_raw.csv"))
+        worst = 0.0
+        for link in ports["links"]:
+            lid = link["link_id"]
+            for tx, rx in (("tx_bytes_a", "rx_bytes_b"), ("tx_bytes_b", "rx_bytes_a")):
+                sent = last.loc[lid, tx] - first.loc[lid, tx]
+                got = last.loc[lid, rx] - first.loc[lid, rx]
+                if sent > 1e6:
+                    worst = max(worst, abs(sent - got) / sent * 100)
+        limit = cfg.params["toleransi_port_pct"]
+        items.append((f"Pemetaan port ({sid})", worst <= limit, f"selisih tx/rx maksimum {worst:.4f}% (batas {limit}%)",
+                      "link_counter_raw.csv"))
+    finally:
+        net.stop()
+        mn_cleanup()
+    return items
+
+
+def validate_measurement(cfg, name, evidence, commit):
+    """Aliran tunggal, batas atas, kemacetan di tengah jalur, dan fidelity pada trafik tertinggi."""
+    import pandas as pd
+
+    td = cfg.topo(name)
+    capacity = float(td.capacity_mbps)
+    by_id = {od["id"]: od for od in cfg.od_pairs}
+    raw_dir = evidence / "kasus"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    cpu_log = evidence / "cpu_validasi.log"
+    tinggi = cfg.traffic["laju_mbps"]["tinggi"]
+    cases = [("aliran_tunggal_rasio", [by_id["OD-7"]], tinggi, ()),
+             ("aliran_tunggal_bw", [by_id["OD-7"]], capacity * 1.05, ()),
+             ("batas_atas", [by_id["OD-7"]], capacity * 1.2, ()),
+             ("macet_tengah", [by_id["OD-3"], by_id["OD-5"]], capacity * 0.6, ()),
+             ("trafik_tinggi", cfg.od_pairs, tinggi, ()),
+             ("trafik_tinggi_k1", cfg.od_pairs, tinggi, (("s1", "s2"),))]
+    rows, items = {}, []
+    for label, ods, rate, failed in cases:
+        rows[label] = pilot_case(cfg, cfg.topo(name), capacity, ods, rate, label, 30, raw_dir, cpu_log, commit, failed=failed)
+    table = pd.DataFrame(rows.values())
+    table.to_csv(evidence / f"validation_cases_{name}.csv", index=False)
+    for label, row in rows.items():
+        if row.get("galat"):
+            items.append((f"Kasus {label}", False, str(row["galat"])[:120], f"validation_cases_{name}.csv"))
+
+    def ok_row(label, keys=("utilisasi_tertinggi_pct",)):
+        return not rows[label].get("galat") and all(k in rows[label] for k in keys)
+
+    if ok_row("aliran_tunggal_rasio"):
+        got = rows["aliran_tunggal_rasio"]
+        ratio = got["bitrate_tertinggi_mbps"] / got["diterima_total_mbps"]
+        target, tol = cfg.params["rasio_counter_iperf"], cfg.params["toleransi_rasio_counter_iperf"]
+        items.append(("Counter terhadap iperf3", abs(ratio - target) <= tol, f"rasio {ratio:.4f} (target {target} +- {tol})",
+                      f"validation_cases_{name}.csv"))
+    if ok_row("aliran_tunggal_bw"):
+        value, limit = rows["aliran_tunggal_bw"]["utilisasi_tertinggi_pct"], cfg.params["toleransi_aliran_tunggal_min_pct"]
+        items.append(("Aliran tunggal", value >= limit, f"{value:.2f}% dari bw (batas >= {limit}%)", f"validation_cases_{name}.csv"))
+    for label, title in (("batas_atas", "Batas atas beban terbawa"), ("macet_tengah", "Kemacetan di tengah jalur")):
+        if ok_row(label):
+            row = rows[label]
+            drops = parse_tc_dropped((raw_dir / row["kasus"] / "tc_qdisc.txt").read_text())
+            total = sum(drops.values())
+            passed = row["utilisasi_tertinggi_pct"] <= 101
+            detail = (f"terbawa {row['utilisasi_tertinggi_pct']:.2f}% pada {row['arah_tertinggi']}, diterima "
+                      f"{row['diterima_total_mbps']:.2f} dari {row['diminta_total_mbps']:.2f} Mbit/s, loss iperf3 maks "
+                      f"{row['loss_maks_pct']}%, tc dropped {total}, tx_dropped OVS {row['tx_dropped_ovs']}")
+            items.append((title, passed, detail, f"kasus/{row['kasus']}/tc_qdisc.txt"))
+    for label in ("trafik_tinggi", "trafik_tinggi_k1"):
+        if ok_row(label, ("vm_idle_min_pct",)):
+            row = rows[label]
+            received = row["rasio_diterima_min_pct"]
+            items.append((f"Fidelity CPU VM ({label})", row["vm_idle_min_pct"] > 0 and received >= MIN_RECEIVED_PCT,
+                          f"idle VM minimum {row['vm_idle_min_pct']}%, laju diterima minimum {received}%, "
+                          f"WCLL {row['utilisasi_tertinggi_pct']}%", "cpu_validasi.log"))
+    return items
+
+
+def run_validation(cfg, topologies):
+    import pandas as pd
+
+    commit, dirty = git_commit()
+    if dirty:
+        raise SystemExit("Kode atau konfigurasi belum di-commit; validasi ditolak.")
+    if not has_freeze_tag():
+        raise SystemExit("Tag skenario-beku belum ada.")
+    evidence = ROOT / "evidence"
+    scenarios = load_scenarios(cfg)
+    rows = []
+
+    def add(name, items):
+        for title, passed, detail, files in items:
+            rows.append({"topologi": name, "butir": title, "status": "LULUS" if passed else "GAGAL", "angka": detail,
+                         "berkas": files})
+            print(f"{name} | {title} | {'LULUS' if passed else 'GAGAL'} | {detail}", flush=True)
+        pd.DataFrame(rows).to_csv(evidence / "validation_items.csv", index=False)
+
+    for name in topologies:
+        td = cfg.topo(name)
+        chosen = [s for s in scenarios if s["topologi"] == name and s["k"] == "0"]
+        chosen += [s for s in scenarios if s["topologi"] == name and s["k"] != "0"][:2]
+        for scenario in chosen:
+            add(name, validate_scenario(cfg, td, scenario, evidence, commit))
+        add(name, validate_measurement(cfg, name, evidence, commit))
+    validation_report(evidence, commit)
+    return rows
+
+
+def validation_report(evidence, commit=""):
+    import pandas as pd
+
+    table = pd.read_csv(evidence / "validation_items.csv").fillna("")
+    lines = ["# Laporan validasi (Tabel 3.10)", "", f"Commit: {commit}", "",
+             "| Topologi | Butir | Status | Angka | Berkas bukti |", "|---|---|---|---|---|"]
+    for row in table.itertuples():
+        lines.append(f"| {row.topologi} | {row.butir} | {row.status} | {row.angka} | {row.berkas} |")
+    (evidence / "validation_report.md").write_text("\n".join(lines) + "\n")
+
+
+def validation_host_merge(cfg, topologies, host_file):
+    """Fidelity pada mesin induk, dari log tools/host_monitor.py di laptop."""
+    import pandas as pd
+
+    evidence = ROOT / "evidence"
+    host = pd.read_csv(host_file)
+    table = pd.read_csv(evidence / "validation_items.csv").fillna("")
+    extra = []
+    for name in topologies:
+        cases = pd.read_csv(evidence / f"validation_cases_{name}.csv")
+        for case in cases.itertuples():
+            part = host[(host["epoch"] >= case.t_mulai_jendela) & (host["epoch"] <= case.t_akhir_jendela)]
+            if case.uji.startswith("trafik_tinggi"):
+                idle = part["host_idle_pct"]
+                extra.append({"topologi": name, "butir": f"Fidelity CPU laptop ({case.uji})",
+                              "status": "LULUS" if idle.min() > 0 else "GAGAL",
+                              "angka": f"idle minimum {idle.min()}%, rerata {idle.mean():.1f}%, QEMU maks {part['qemu_cpu_pct'].max()}%",
+                              "berkas": "validation_host.csv"})
+    table = table[~table["butir"].str.startswith("Fidelity CPU laptop")]
+    pd.concat([table, pd.DataFrame(extra)], ignore_index=True).to_csv(evidence / "validation_items.csv", index=False)
+    validation_report(evidence, git_commit()[0])
+    return extra
 
 
 def run_matrix(cfg, scenario_ids=None, levels=None, repetitions=None, allow_dirty=False):
