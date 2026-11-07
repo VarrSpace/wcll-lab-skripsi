@@ -325,11 +325,12 @@ def cmd_analyze(args):
     return 0
 
 
-def not_yet(stage):
-    def handler(_args):
-        print(f"Perintah ini diimplementasikan pada {stage}, belum tersedia di Tahap 1.", file=sys.stderr)
-        return 2
-    return handler
+def cmd_demo(args):
+    from wcll import demo
+
+    cfg = runner.load_config(args.config_dir)
+    demo.run_demo(cfg, args.topo, args.scenario, args.tingkat, args.jendela, args.warmup)
+    return 0
 
 
 def main():
@@ -385,10 +386,13 @@ def main():
     validate.add_argument("--hanya-pemetaan", action="store_true", help="ulangi butir pemetaan port saja")
     validate.set_defaults(func=cmd_validate)
 
-    for name, stage in (("demo", "Tahap 9"),):
-        placeholder = sub.add_parser(name, help=f"diimplementasikan pada {stage}")
-        placeholder.add_argument("rest", nargs=argparse.REMAINDER)
-        placeholder.set_defaults(func=not_yet(stage))
+    demo_cmd = sub.add_parser("demo", help="satu run singkat untuk presentasi; tidak menulis ke data/raw")
+    demo_cmd.add_argument("--topo", required=True, choices=["A", "B"])
+    demo_cmd.add_argument("--scenario", required=True, help="scenario_id dari failure_scenarios.csv, misal A-k1-01")
+    demo_cmd.add_argument("--tingkat", default="tinggi", choices=["rendah", "sedang", "tinggi"])
+    demo_cmd.add_argument("--jendela", type=int, default=10, help="detik pengukuran demo (bawaan 10)")
+    demo_cmd.add_argument("--warmup", type=int, default=5, help="detik warm-up demo (bawaan 5)")
+    demo_cmd.set_defaults(func=cmd_demo)
 
     args = parser.parse_args()
     return args.func(args) or 0
