@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from wcll import analysis, export, forwarding, runner, topology, traffic
+from wcll import analysis, export, forwarding, report, runner, topology, traffic
 
 ROOT = Path(__file__).resolve().parent
 
@@ -316,6 +316,12 @@ def cmd_analyze(args):
     print(f"Run tercatat: {result['run_tercatat']}, dianalisis: {result['run_dianalisis']}, "
           f"gagal dilewati: {result['run_gagal_dilewati']}, ber-PERIKSA tetap dipakai: {result['run_periksa_dipakai']}")
     print(result["base"].to_string(index=False))
+    try:
+        built = report.build(cfg, cfg.processed_dir(), ROOT / "figures", cfg.scenario_file)
+    finally:
+        export.give_back_to_sudo_user(cfg.processed_dir(), ROOT / "figures")
+    print("Tabel Tahap 8:", ", ".join(built["tabel"]))
+    print("Grafik Tahap 8:", ", ".join(built["grafik"]))
     return 0
 
 

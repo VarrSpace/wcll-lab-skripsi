@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from wcll import analysis, export, failure, forwarding, measurement, runner, topology, traffic  # noqa: E402
+from wcll import analysis, export, failure, forwarding, measurement, report, runner, topology, traffic  # noqa: E402
 
 
 def triangle():
@@ -427,6 +427,24 @@ class SchemaTest(unittest.TestCase):
     def test_parse_failed_links(self):
         self.assertEqual(failure.parse_failed_links("s1-s2;s3-s4"), [("s1", "s2"), ("s3", "s4")])
         self.assertEqual(failure.parse_failed_links("–"), [])
+
+
+class ReportTest(unittest.TestCase):
+    def test_tie_rank_shares_rank_within_tolerance(self):
+        values = pd.Series([19.296, 19.295, 0.002, -19.29, 19.30], index=list("abcde"))
+        ranks = report.tie_rank(values, 0.05)
+        self.assertEqual(ranks.to_dict(), {"a": 1, "b": 1, "c": 4, "d": 5, "e": 1})
+
+    def test_rq2_marks_and_ties(self):
+        inst = pd.DataFrame({"topologi": ["A"] * 3, "k": [1] * 3, "tingkat_trafik": ["tinggi"] * 3,
+                             "scenario_id": ["A-k1-01", "A-k1-02", "A-k1-03"], "wcll_pct": [96.47, 96.45, 50.0],
+                             "delta_wcll_pct": [19.3, 19.28, -27.0], "r_od_pct": [100.0, 100.0, 62.5]})
+        scen = pd.DataFrame({"scenario_id": ["A-k1-01", "A-k1-02", "A-k1-03"],
+                             "tautan_gagal": ["s1-s2", "s3-s4", "s1-s8"]}).set_index("scenario_id")
+        row = report.rq2_table(inst, scen, 0.05).iloc[0]
+        self.assertEqual(row["scenario_wcll_seri"], "A-k1-01;A-k1-02")
+        self.assertEqual(row["penanda"], "[r]")
+        self.assertEqual(row["instance_r_od_lt_100"], 1)
 
 
 if __name__ == "__main__":
