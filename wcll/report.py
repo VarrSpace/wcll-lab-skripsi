@@ -442,6 +442,105 @@ def figure_ranking(ranking, level, path):
     plt.close(fig)
 
 
+# Perpindahan jalur (fakta pendukung tafsir) ----------------------------------------------------
+
+
+def _direction_flows(paths):
+    """{(a, b): [OD...]} dari jalur terpasang; satu aliran per OD pada setiap arah yang dilewati."""
+    flows = {}
+    for od, path in paths.items():
+        for a, b in zip(path, path[1:]):
+            flows.setdefault((a, b), []).append(od)
+    return {k: sorted(v) for k, v in flows.items()}
+
+
+def path_shift(raw_dir, metadata, scenarios):
+    """Jalur tiap OD pada baseline dan pada skenario, dari data/raw/paths (tanpa tafsir).
+
+    Jalur diambil dari semua run skenario dan diperiksa identik antar-run; bila tidak, kolom
+    `jalur_identik_antar_run` bernilai False.
+    """
+    import json
+
+    paths_dir = Path(raw_dir) / "paths"
+    per_scenario = {}
+    for row in metadata.itertuples():
+        info = json.loads((paths_dir / f"{row.run_id}.json").read_text())
+        per_scenario.setdefault(row.scenario_id, []).append(
+            json.dumps({"paths": info["paths"], "unreachable": info["unreachable"]}, sort_keys=True))
+    loaded = {sid: (json.loads(v[0]), len(set(v)) == 1) for sid, v in per_scenario.items()}
+    od_rows, dir_rows = [], []
+    for sid, (info, same) in sorted(loaded.items()):
+        topo = scenarios.loc[sid, "topologi"]
+        if scenarios.loc[sid, "k"] == 0:
+            continue
+        base = loaded[f"{topo}-k0"][0]
+        for od in sorted(set(base["paths"]) | set(info["paths"]) | set(info["unreachable"])):
+            old, new = base["paths"].get(od), info["paths"].get(od)
+            status = "terputus" if new is None else ("sama" if old == new else "berubah")
+            od_rows.append({"topologi": topo, "scenario_id": sid, "tautan_gagal": scenarios.loc[sid, "tautan_gagal"],
+                            "pasangan_od": od, "jalur_baseline": "-".join(old or []),
+                            "jalur_skenario": "-".join(new or []), "status": status,
+                            "jalur_identik_antar_run": same})
+        old_dir, new_dir = _direction_flows(base["paths"]), _direction_flows(info["paths"])
+        for a, b in sorted(set(old_dir) | set(new_dir)):
+            before, after = old_dir.get((a, b), []), new_dir.get((a, b), [])
+            dir_rows.append({"topologi": topo, "scenario_id": sid, "arah": f"{a}->{b}",
+                             "aliran_baseline": ";".join(before), "aliran_skenario": ";".join(after),
+                             "jumlah_baseline": len(before), "jumlah_skenario": len(after),
+                             "selisih": len(after) - len(before)})
+    return pd.DataFrame(od_rows), pd.DataFrame(dir_rows)
+
+
+def flow_count_check(instances, dir_rows, cfg):
+    """Banding WCLL terukur dengan n_maks x laju x rasio header / C_e, n_maks = aliran terbanyak pada satu arah."""
+    n_max = dir_rows.groupby("scenario_id")["jumlah_skenario"].max().to_dict()
+    for name in instances["topologi"].unique():
+        base = dir_rows[dir_rows["scenario_id"].str.startswith(f"{name}-")]["jumlah_baseline"].max()
+        n_max[f"{name}-k0"] = int(base)
+    rates = cfg.traffic["laju_mbps"]
+    ratio = float(cfg.params.get("rasio_counter_iperf", 1.029))
+    table = instances[["topologi", "scenario_id", "k", "tingkat_trafik", "wcll_pct"]].copy()
+    table["aliran_maks_satu_arah"] = table["scenario_id"].map(n_max)
+    table["wcll_hitung_pct"] = [n * rates[l] * ratio / float(cfg.topo(t).capacity_mbps) * 100
+                                for n, l, t in zip(table["aliran_maks_satu_arah"], table["tingkat_trafik"],
+                                                   table["topologi"])]
+    table["selisih_poin"] = table["wcll_pct"] - table["wcll_hitung_pct"]
+    return table
+
+
+def path_shift_markdown(od_rows, dir_rows, ranking, level="tinggi", check=None):
+    """Ringkasan fakta per skenario k > 0 dengan R_OD 100% dan |dWCLL| di atas toleransi; tanpa penjelasan sebab."""
+    top = ranking[(ranking["tingkat_trafik"] == level) & (ranking["r_od_pct"] >= 100)
+                  & (ranking["delta_wcll_pct"].abs() > 0.05)]
+    lines = ["# Perpindahan jalur pada skenario dengan R_OD 100% dan \u0394WCLL \u2260 0", "",
+             f"Sumber: `data/raw/paths/` (semua run), `tabel_rq4_peringkat_instance.csv` (taraf {level}).",
+             "Isi berkas ini fakta jalur dan jumlah aliran per arah; penjelasan sebab ditulis penulis.",
+             "Jumlah aliran per arah dibandingkan dengan baseline topologi yang sama.", ""]
+    if check is not None:
+        lines += ["Fakta hitung untuk seluruh failure instance (`wcll_vs_aliran_maks.csv`): WCLL terukur sama dengan "
+                  "n_maks x laju per OD x 1,029 / C_e, dengan n_maks = jumlah aliran terbanyak pada satu arah tautan; "
+                  f"selisih absolut terbesar {check['selisih_poin'].abs().max():.4f} poin pada {len(check)} instance.", ""]
+    for r in top.sort_values(["topologi", "delta_wcll_pct"], ascending=[True, False]).itertuples():
+        ods = od_rows[od_rows["scenario_id"] == r.scenario_id]
+        dirs = dir_rows[dir_rows["scenario_id"] == r.scenario_id]
+        lines += [f"## {r.scenario_id} (gagal: {r.tautan_gagal}), \u0394WCLL {r.delta_wcll_pct:+.3f} poin, "
+                  f"WCLL {r.wcll_pct:.3f}% di {r.link_wcll}", ""]
+        changed = ods[ods["status"] != "sama"]
+        lines += ["| OD | Jalur baseline | Jalur skenario |", "|---|---|---|"]
+        lines += [f"| {o.pasangan_od} | {o.jalur_baseline} | {o.jalur_skenario or 'terputus'} |"
+                  for o in changed.itertuples()]
+        busiest_before = dirs["jumlah_baseline"].max()
+        busiest_after = dirs["jumlah_skenario"].max()
+        lines += ["", f"Aliran terbanyak pada satu arah: baseline {busiest_before}, skenario {busiest_after}.", "",
+                  "| Arah | Aliran baseline | Aliran skenario | Selisih |", "|---|---|---|---|"]
+        for d in dirs[dirs["selisih"] != 0].sort_values(["selisih", "arah"], ascending=[False, True]).itertuples():
+            lines.append(f"| {d.arah} | {d.jumlah_baseline} ({d.aliran_baseline or '-'}) | "
+                         f"{d.jumlah_skenario} ({d.aliran_skenario or '-'}) | {d.selisih:+d} |")
+        lines.append("")
+    return "\n".join(lines)
+
+
 # Utama ---------------------------------------------------------------------------------------
 
 
@@ -467,11 +566,17 @@ def build(cfg, processed_dir, figures_dir, scenario_file):
     rq3 = rq3_table(rq2, n_base, graph,
                     multiplicity.groupby("topologi")["jalur_saling_lepas"].mean().to_dict())
     cov = cov_summary(instances)
+    meta = pd.read_csv(processed_dir / "wcll_summary.csv")[["run_id", "scenario_id"]]
+    od_shift, dir_shift = path_shift(cfg.raw_dir(), meta, scenarios)
+    check = flow_count_check(instances, dir_shift, cfg)
+    (processed_dir / "jalur_tafsir.md").write_text(path_shift_markdown(od_shift, dir_shift, ranking, check=check))
 
     outputs = {
         "tabel_rq2_base_condition.csv": rq2, "tabel_rq3_A_vs_B.csv": rq3,
         "tabel_rq4_peringkat_instance.csv": ranking, "tabel_rq4_peringkat_base_condition.csv": base_rank,
         "multiplisitas_jalur_od.csv": multiplicity, "cov_failure_instance.csv": cov,
+        "perpindahan_jalur_od.csv": od_shift, "aliran_per_arah.csv": dir_shift,
+        "wcll_vs_aliran_maks.csv": check.round({"wcll_pct": 4, "wcll_hitung_pct": 4, "selisih_poin": 4}),
     }
     for name, frame in outputs.items():
         frame.to_csv(processed_dir / name, index=False)
@@ -496,7 +601,7 @@ def build(cfg, processed_dir, figures_dir, scenario_file):
         figures[name] = None
     return {"rq2": rq2, "rq3": rq3, "ranking": ranking, "base_rank": base_rank, "cov": cov, "graph": graph,
             "multiplicity": multiplicity, "clf": clf, "u_maks": u_maks, "n_base": n_base,
-            "tabel": list(outputs) + ["tabel_3_3.md", "tabel_3_11.md"], "grafik": list(figures)}
+            "tabel": list(outputs) + ["tabel_3_3.md", "tabel_3_11.md", "jalur_tafsir.md"], "grafik": list(figures)}
 
 
 def _instance_links(processed_dir):

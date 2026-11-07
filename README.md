@@ -8,7 +8,7 @@ di Mininet/OVS di dalam VM itu.
 
 | Perintah | Fungsi | Root |
 |---|---|---|
-| `python3 -m unittest discover -s tests` | uji unit (48 uji) | tidak |
+| `python3 -m unittest discover -s tests` | uji unit (49 uji) | tidak |
 | `python3 cli.py graph --topo A B` | sifat graf, gambar topologi | tidak |
 | `sudo python3 cli.py build --topo A` | bangun topologi, cek failMode dan peta port | ya |
 | `sudo python3 cli.py pilot --nomor N [--olah]` | Pilot 1 sampai 5 | ya |
@@ -32,7 +32,15 @@ Rincian lengkap: `env/spec_host.txt` dan `env/spec_vm.txt` di folder proyek lapt
 **Catatan kernel.** `env/spec_vm.txt` (5 Nov 2026) mencatat kernel 5.15.0-198. Paket kernel 5.15.0-202 terpasang
 otomatis oleh unattended-upgrades pada 6 Nov 2026 dan aktif setelah VM dinyalakan ulang. Log CPU Pilot 1
 masih mencatat 198; Pilot 3 dan seterusnya, validasi, dan seluruh 450 run eksperimen mencatat 202 (header
-`logs/<run_id>/mpstat.log`). Untuk pengulangan, matikan pembaruan otomatis lebih dulu (langkah 2).
+`logs/<run_id>/mpstat.log`). Pada 7 Nov 2026, setelah eksperimen, pembaruan otomatis di VM dimatikan
+(`unattended-upgrades`, `apt-daily.timer`, `apt-daily-upgrade.timer`) dan spesifikasi direkam ulang di
+`env/spec_vm_eksperimen.txt` (folder proyek laptop). Untuk pengulangan, matikan pembaruan otomatis lebih dulu
+(langkah 2).
+
+**Commit validasi dan commit eksperimen.** Validasi Tabel 3.10 dijalankan pada commit `5f4b65d`, eksperimen pada
+`2579ada`. Perubahan di antara keduanya hanya pada `wcll/runner.py`, `wcll/analysis.py`, dan `cli.py` (catatan
+`PERIKSA`, run ulang, pemilihan percobaan). `wcll/measurement.py`, `traffic.py`, `forwarding.py`, `topology.py`,
+`failure.py`, dan seluruh `config/` identik (`git diff 5f4b65d 2579ada -- <berkas>` kosong).
 
 ## Mengulang dari VM bersih
 
@@ -111,7 +119,7 @@ Pengaman otomatis: run diberi `PERIKSA` bila laju diterima iperf3 < 99,8% atau u
 | Lokasi | Isi |
 |---|---|
 | `data/raw/` | tiga CSV Tabel 3.9 mentah + `paths/<run_id>.json` (jalur dan OD terputus) |
-| `data/processed/` | tiga CSV Tabel 3.9 olahan, `agregat_*`, `u_maks`, `clf`, `n_theta`, `utilisasi_diminta`, `tabel_rq2/3/4_*`, `tabel_3_3.md`, `tabel_3_11.md`, `temuan.md` |
+| `data/processed/` | tiga CSV Tabel 3.9 olahan, `agregat_*`, `u_maks`, `clf`, `n_theta`, `utilisasi_diminta`, `tabel_rq2/3/4_*`, `tabel_3_3.md`, `tabel_3_11.md`, `temuan.md`, `perpindahan_jalur_od.csv`, `aliran_per_arah.csv`, `wcll_vs_aliran_maks.csv`, `jalur_tafsir.md` |
 | `figures/` | topologi, Pilot 3 dan 5, `rq2_*`, `rq3_*`, `rq4_*` |
 | `evidence/` | validasi Tabel 3.10, tautan kritis, kandidat dan hash skenario, fidelity eksperimen, cek manual |
 | `data/pilot/` | data mentah dan olahan Pilot 1 sampai 5 |

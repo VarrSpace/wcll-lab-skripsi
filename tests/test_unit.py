@@ -446,6 +446,10 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(row["penanda"], "[r]")
         self.assertEqual(row["instance_r_od_lt_100"], 1)
 
+    def test_direction_flows_counts_each_hop(self):
+        flows = report._direction_flows({"OD-1": ["s1", "s2", "s3"], "OD-2": ["s3", "s2"]})
+        self.assertEqual(flows, {("s1", "s2"): ["OD-1"], ("s2", "s3"): ["OD-1"], ("s3", "s2"): ["OD-2"]})
+
 
 if __name__ == "__main__":
     unittest.main()
