@@ -1,0 +1,99 @@
+== s1-eth2
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 91656730 bytes 61635 pkt (dropped 0, overlimits 24255 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s2-eth2
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 122205038 bytes 82140 pkt (dropped 0, overlimits 54461 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s2-eth3
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 61102583 bytes 41079 pkt (dropped 0, overlimits 10412 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s3-eth2
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 61102581 bytes 41079 pkt (dropped 0, overlimits 14795 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s3-eth3
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 30551485 bytes 20526 pkt (dropped 0, overlimits 100 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s4-eth2
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 1682 bytes 20 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s1-eth3
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 30551418 bytes 20541 pkt (dropped 0, overlimits 88 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s4-eth3
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 30552951 bytes 20543 pkt (dropped 0, overlimits 94 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s1-eth4
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 61102920 bytes 41067 pkt (dropped 0, overlimits 4874 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s8-eth2
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 30552957 bytes 20559 pkt (dropped 0, overlimits 87 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s2-eth4
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 30554357 bytes 20559 pkt (dropped 0, overlimits 54 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s5-eth2
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 61102687 bytes 41064 pkt (dropped 0, overlimits 9957 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s3-eth4
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 30553183 bytes 20562 pkt (dropped 0, overlimits 62 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s6-eth2
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 61102606 bytes 41063 pkt (dropped 0, overlimits 6020 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s4-eth4
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 61102533 bytes 41062 pkt (dropped 0, overlimits 6573 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s7-eth2
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 30554513 bytes 20561 pkt (dropped 0, overlimits 94 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s5-eth3
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 460 bytes 6 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s6-eth3
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 460 bytes 6 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s7-eth3
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 300 bytes 4 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+
+== s8-eth3
+qdisc htb 5: root refcnt 3 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 460 bytes 6 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0

@@ -1,0 +1,5 @@
+label,skenario,k,tautan_gagal,wcll_pct,arah_wcll,r_od_pct,od_terputus,util_s1-s2_pct,util_s2-s3_pct,util_s3-s4_pct,util_s1-s4_pct,util_s2-s5_pct,idle_laptop_pct
+"DEMO, bukan data penelitian","k = 0, baseline",0,,61.74,s1->s2,100.0,,61.74,61.73,30.86,30.85,30.87,50.3
+"DEMO, bukan data penelitian","k = 1, s1-s2 gagal (masih ada jalur lain)",1,s1-s2,92.62,s1->s4,100.0,,0.0,30.88,61.74,92.62,30.88,44.8
+"DEMO, bukan data penelitian","k = 1, s2-s5 gagal (bridge)",1,s2-s5,30.89,s1->s2,50.0,OD-3;OD-4,30.89,30.85,0.0,30.89,0.0,61.8
+"DEMO, bukan data penelitian","k = 2, s1-s2 dan s3-s4 gagal",2,s1-s2;s3-s4,30.87,s1->s4,25.0,OD-2;OD-3;OD-4,0.0,0.0,0.0,30.87,0.0,55.5

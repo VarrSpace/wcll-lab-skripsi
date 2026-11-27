@@ -1,0 +1,118 @@
+dicatat: 2026-11-05T21:50:18+00:00
+
+=== lscpu
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           40 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  2
+On-line CPU(s) list:                     0,1
+Vendor ID:                               GenuineIntel
+Model name:                              QEMU Virtual CPU version 2.5+
+CPU family:                              15
+Model:                                   107
+Thread(s) per core:                      1
+Core(s) per socket:                      2
+Socket(s):                               1
+Stepping:                                1
+BogoMIPS:                                2188.80
+Flags:                                   fpu de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx lm constant_tsc nopl xtopology cpuid tsc_known_freq pni cx16 x2apic hypervisor lahf_lm cpuid_fault pti
+Hypervisor vendor:                       KVM
+Virtualization type:                     full
+L1d cache:                               64 KiB (2 instances)
+L1i cache:                               64 KiB (2 instances)
+L2 cache:                                8 MiB (2 instances)
+L3 cache:                                16 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0,1
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Indirect target selection: Mitigation; Aligned branch/return thunks
+Vulnerability Itlb multihit:             KVM: Mitigation: VMX unsupported
+Vulnerability L1tf:                      Mitigation; PTE Inversion
+Vulnerability Mds:                       Vulnerable: Clear CPU buffers attempted, no microcode; SMT Host state unknown
+Vulnerability Meltdown:                  Mitigation; PTI
+Vulnerability Mmio stale data:           Unknown: No mitigations
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Not affected
+Vulnerability Spec store bypass:         Vulnerable
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; Retpolines; STIBP disabled; RSB filling; PBRSB-eIBRS Not affected; BHI Retpoline
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Not affected
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Not affected
+
+=== free -h
+               total        used        free      shared  buff/cache   available
+Mem:           3.8Gi       232Mi       1.0Gi       0.0Ki       2.6Gi       3.3Gi
+Swap:             0B          0B          0B
+
+=== lsblk
+NAME    SIZE ROTA TYPE MODEL
+fd0       4K    1 disk 
+loop0    74M    1 loop 
+loop1 115.2M    1 loop 
+loop2  44.7M    1 loop 
+sr0     366K    1 rom  QEMU DVD-ROM
+vda      20G    1 disk 
+NAME      SIZE TYPE FSTYPE   MOUNTPOINT
+fd0         4K disk          
+loop0      74M loop squashfs /snap/core22/2955
+loop1   115.2M loop squashfs /snap/lxd/40911
+loop2    44.7M loop squashfs /snap/snapd/28254
+sr0       366K rom  iso9660  
+vda        20G disk          
+|-vda1   19.9G part ext4     /
+|-vda14     4M part          
+`-vda15   106M part vfat     /boot/efi
+
+=== os-release
+PRETTY_NAME="Ubuntu 22.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="22.04"
+VERSION="22.04.5 LTS (Jammy Jellyfish)"
+VERSION_CODENAME=jammy
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=jammy
+
+=== uname -r
+5.15.0-198-generic
+
+=== Mininet
+2.3.0
+mininet 2.3.0-1ubuntu1
+
+=== Open vSwitch
+ovs-vsctl (Open vSwitch) 2.17.12
+DB Schema 8.3.0
+openvswitch-switch 2.17.12-0ubuntu0.22.04.1
+
+=== iperf3
+iperf 3.9 (cJSON 1.7.13)
+Linux mininet-lab 5.15.0-198-generic #208-Ubuntu SMP Fri Sep 4 10:22:38 UTC 2026 x86_64
+
+=== Python
+Python 3.10.12
+
+=== Pustaka Python
+networkx 2.4
+pandas 1.3.5
+numpy 1.21.5
+matplotlib 3.5.1
+pyyaml 5.4.1
+
+=== iproute2/tc
+tc utility, iproute2-5.15.0, libbpf 0.5.0
+iproute2 5.15.0-1ubuntu2.2
+
+=== sysstat
+sysstat version 12.5.2
+
+=== git
+git version 2.34.1

@@ -1,0 +1,15 @@
+== s1 port 2 (s1-eth2)
+ 2(s1-eth2): addr:e6:b0:43:20:10:9b
+     config:     PORT_DOWN
+     state:      LINK_DOWN
+     current:    10GB-FD COPPER
+     speed: 10000 Mbps now, 0 Mbps max
+ip link: s1-eth2@s2-eth2  DOWN           e6:b0:43:20:10:9b <BROADCAST,MULTICAST,M-DOWN> 
+
+== s2 port 2 (s2-eth2)
+ 2(s2-eth2): addr:e2:1b:5a:65:4a:f3
+     config:     PORT_DOWN
+     state:      LINK_DOWN
+     current:    10GB-FD COPPER
+     speed: 10000 Mbps now, 0 Mbps max
+ip link: s2-eth2@s1-eth2  DOWN           e2:1b:5a:65:4a:f3 <BROADCAST,MULTICAST,M-DOWN> 

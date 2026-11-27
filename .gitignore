@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.venv/
+# log per run hasil ekstrak logs_eksperimen.tar.gz
+logs/[AB]-k*/
+data/smoke/

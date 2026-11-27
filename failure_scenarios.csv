@@ -1,0 +1,31 @@
+scenario_id,topologi,k,tautan_gagal,kelas_pemilihan,alasan,seed,tanggal_dibekukan
+A-k0,A,0,–,–,Baseline,–,–
+A-k1-01,A,1,s1-s2,kritis,utilisasi tertinggi pada baseline,20261106,2026-11-07
+A-k1-02,A,1,s1-s8,kritis,bridge; anggota potongan minimum (lambda = 1),20261106,2026-11-07
+A-k1-03,A,1,s2-s5,kritis,bridge; anggota potongan minimum (lambda = 1),20261106,2026-11-07
+A-k1-04,A,1,s3-s6,kritis,bridge; anggota potongan minimum (lambda = 1),20261106,2026-11-07
+A-k1-05,A,1,s4-s7,kritis,bridge; anggota potongan minimum (lambda = 1),20261106,2026-11-07
+A-k1-06,A,1,s1-s4,acak,tautan acak non-kritis,20261106,2026-11-07
+A-k1-07,A,1,s2-s3,acak,tautan acak non-kritis,20261106,2026-11-07
+A-k1-08,A,1,s3-s4,acak,tautan acak non-kritis,20261106,2026-11-07
+A-k2-01,A,2,s1-s2;s2-s5,kritis+kritis,s1-s2: utilisasi tertinggi pada baseline | s2-s5: bridge; anggota potongan minimum (lambda = 1),20261106,2026-11-07
+A-k2-02,A,2,s2-s5;s3-s6,kritis+kritis,s2-s5: bridge; anggota potongan minimum (lambda = 1) | s3-s6: bridge; anggota potongan minimum (lambda = 1),20261106,2026-11-07
+A-k2-03,A,2,s1-s8;s1-s4,kritis+acak,s1-s8: bridge; anggota potongan minimum (lambda = 1) | s1-s4: tautan acak non-kritis,20261106,2026-11-07
+A-k2-04,A,2,s2-s5;s2-s3,kritis+acak,s2-s5: bridge; anggota potongan minimum (lambda = 1) | s2-s3: tautan acak non-kritis,20261106,2026-11-07
+A-k2-05,A,2,s3-s4;s1-s4,acak+acak,s3-s4: tautan acak non-kritis | s1-s4: tautan acak non-kritis,20261106,2026-11-07
+B-k0,B,0,–,–,Baseline,–,–
+B-k1-01,B,1,s1-s2,kritis,anggota potongan minimum (lambda = 2); utilisasi tertinggi pada baseline,20261106,2026-11-07
+B-k1-02,B,1,s3-s4,kritis,anggota potongan minimum (lambda = 2),20261106,2026-11-07
+B-k1-03,B,1,s1-s8,kritis,anggota potongan minimum (lambda = 2),20261106,2026-11-07
+B-k1-04,B,1,s2-s5,kritis,anggota potongan minimum (lambda = 2),20261106,2026-11-07
+B-k1-05,B,1,s3-s6,kritis,anggota potongan minimum (lambda = 2),20261106,2026-11-07
+B-k1-06,B,1,s4-s7,kritis,anggota potongan minimum (lambda = 2),20261106,2026-11-07
+B-k1-07,B,1,s5-s6,kritis,anggota potongan minimum (lambda = 2),20261106,2026-11-07
+B-k1-08,B,1,s7-s8,kritis,anggota potongan minimum (lambda = 2),20261106,2026-11-07
+B-k1-09,B,1,s2-s3,acak,tautan acak non-kritis,20261106,2026-11-07
+B-k1-10,B,1,s1-s4,acak,tautan acak non-kritis,20261106,2026-11-07
+B-k2-01,B,2,s1-s2;s1-s8,kritis+kritis,s1-s2: anggota potongan minimum (lambda = 2); utilisasi tertinggi pada baseline | s1-s8: anggota potongan minimum (lambda = 2),20261106,2026-11-07
+B-k2-02,B,2,s1-s8;s7-s8,kritis+kritis,s1-s8: anggota potongan minimum (lambda = 2) | s7-s8: anggota potongan minimum (lambda = 2),20261106,2026-11-07
+B-k2-03,B,2,s5-s6;s1-s4,kritis+acak,s5-s6: anggota potongan minimum (lambda = 2) | s1-s4: tautan acak non-kritis,20261106,2026-11-07
+B-k2-04,B,2,s4-s7;s2-s3,kritis+acak,s4-s7: anggota potongan minimum (lambda = 2) | s2-s3: tautan acak non-kritis,20261106,2026-11-07
+B-k2-05,B,2,s2-s3;s1-s4,acak+acak,s2-s3: tautan acak non-kritis | s1-s4: tautan acak non-kritis,20261106,2026-11-07

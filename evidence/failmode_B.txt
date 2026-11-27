@@ -1,0 +1,10 @@
+{
+ "s1": "secure",
+ "s2": "secure",
+ "s3": "secure",
+ "s4": "secure",
+ "s5": "secure",
+ "s6": "secure",
+ "s7": "secure",
+ "s8": "secure"
+}

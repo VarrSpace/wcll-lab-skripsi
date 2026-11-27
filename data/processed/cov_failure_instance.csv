@@ -1,0 +1,7 @@
+topologi,tingkat_trafik,cov_maks_pct,cov_median_pct
+A,rendah,0.00734,0.00215
+A,sedang,0.00584,0.00153
+A,tinggi,0.00785,0.00128
+B,rendah,0.0041,0.00168
+B,sedang,0.00494,0.00181
+B,tinggi,0.00664,0.00175

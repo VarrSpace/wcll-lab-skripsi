@@ -1,0 +1,235 @@
+{
+ "links": [
+  {
+   "link_id": "s1-s2",
+   "endpoint_a": "s1",
+   "endpoint_b": "s2",
+   "iface_a": "s1-eth2",
+   "iface_b": "s2-eth2",
+   "ovs_port_a": 2,
+   "ovs_port_b": 2
+  },
+  {
+   "link_id": "s2-s3",
+   "endpoint_a": "s2",
+   "endpoint_b": "s3",
+   "iface_a": "s2-eth3",
+   "iface_b": "s3-eth2",
+   "ovs_port_a": 3,
+   "ovs_port_b": 2
+  },
+  {
+   "link_id": "s3-s4",
+   "endpoint_a": "s3",
+   "endpoint_b": "s4",
+   "iface_a": "s3-eth3",
+   "iface_b": "s4-eth2",
+   "ovs_port_a": 3,
+   "ovs_port_b": 2
+  },
+  {
+   "link_id": "s1-s4",
+   "endpoint_a": "s1",
+   "endpoint_b": "s4",
+   "iface_a": "s1-eth3",
+   "iface_b": "s4-eth3",
+   "ovs_port_a": 3,
+   "ovs_port_b": 3
+  },
+  {
+   "link_id": "s1-s8",
+   "endpoint_a": "s1",
+   "endpoint_b": "s8",
+   "iface_a": "s1-eth4",
+   "iface_b": "s8-eth2",
+   "ovs_port_a": 4,
+   "ovs_port_b": 2
+  },
+  {
+   "link_id": "s2-s5",
+   "endpoint_a": "s2",
+   "endpoint_b": "s5",
+   "iface_a": "s2-eth4",
+   "iface_b": "s5-eth2",
+   "ovs_port_a": 4,
+   "ovs_port_b": 2
+  },
+  {
+   "link_id": "s3-s6",
+   "endpoint_a": "s3",
+   "endpoint_b": "s6",
+   "iface_a": "s3-eth4",
+   "iface_b": "s6-eth2",
+   "ovs_port_a": 4,
+   "ovs_port_b": 2
+  },
+  {
+   "link_id": "s4-s7",
+   "endpoint_a": "s4",
+   "endpoint_b": "s7",
+   "iface_a": "s4-eth4",
+   "iface_b": "s7-eth2",
+   "ovs_port_a": 4,
+   "ovs_port_b": 2
+  },
+  {
+   "link_id": "s5-s6",
+   "endpoint_a": "s5",
+   "endpoint_b": "s6",
+   "iface_a": "s5-eth3",
+   "iface_b": "s6-eth3",
+   "ovs_port_a": 3,
+   "ovs_port_b": 3
+  },
+  {
+   "link_id": "s7-s8",
+   "endpoint_a": "s7",
+   "endpoint_b": "s8",
+   "iface_a": "s7-eth3",
+   "iface_b": "s8-eth3",
+   "ovs_port_a": 3,
+   "ovs_port_b": 3
+  }
+ ],
+ "hosts": {
+  "h1": {
+   "switch": "s1",
+   "iface": "s1-eth1",
+   "ovs_port": 1
+  },
+  "h2": {
+   "switch": "s2",
+   "iface": "s2-eth1",
+   "ovs_port": 1
+  },
+  "h3": {
+   "switch": "s3",
+   "iface": "s3-eth1",
+   "ovs_port": 1
+  },
+  "h4": {
+   "switch": "s4",
+   "iface": "s4-eth1",
+   "ovs_port": 1
+  },
+  "h5": {
+   "switch": "s5",
+   "iface": "s5-eth1",
+   "ovs_port": 1
+  },
+  "h6": {
+   "switch": "s6",
+   "iface": "s6-eth1",
+   "ovs_port": 1
+  },
+  "h7": {
+   "switch": "s7",
+   "iface": "s7-eth1",
+   "ovs_port": 1
+  },
+  "h8": {
+   "switch": "s8",
+   "iface": "s8-eth1",
+   "ovs_port": 1
+  }
+ }
+}
+
+9e22b883-2f19-4065-ad1c-9e48857ff630
+    Bridge s8
+        fail_mode: secure
+        Port s8-eth1
+            Interface s8-eth1
+        Port s8-eth3
+            Interface s8-eth3
+        Port s8
+            Interface s8
+                type: internal
+        Port s8-eth2
+            Interface s8-eth2
+    Bridge s1
+        fail_mode: secure
+        Port s1-eth2
+            Interface s1-eth2
+        Port s1-eth3
+            Interface s1-eth3
+        Port s1-eth4
+            Interface s1-eth4
+        Port s1-eth1
+            Interface s1-eth1
+        Port s1
+            Interface s1
+                type: internal
+    Bridge s3
+        fail_mode: secure
+        Port s3-eth2
+            Interface s3-eth2
+        Port s3-eth4
+            Interface s3-eth4
+        Port s3-eth3
+            Interface s3-eth3
+        Port s3-eth1
+            Interface s3-eth1
+        Port s3
+            Interface s3
+                type: internal
+    Bridge s2
+        fail_mode: secure
+        Port s2-eth3
+            Interface s2-eth3
+        Port s2-eth2
+            Interface s2-eth2
+        Port s2-eth1
+            Interface s2-eth1
+        Port s2
+            Interface s2
+                type: internal
+        Port s2-eth4
+            Interface s2-eth4
+    Bridge s4
+        fail_mode: secure
+        Port s4-eth4
+            Interface s4-eth4
+        Port s4
+            Interface s4
+                type: internal
+        Port s4-eth3
+            Interface s4-eth3
+        Port s4-eth1
+            Interface s4-eth1
+        Port s4-eth2
+            Interface s4-eth2
+    Bridge s5
+        fail_mode: secure
+        Port s5-eth1
+            Interface s5-eth1
+        Port s5-eth2
+            Interface s5-eth2
+        Port s5-eth3
+            Interface s5-eth3
+        Port s5
+            Interface s5
+                type: internal
+    Bridge s6
+        fail_mode: secure
+        Port s6-eth1
+            Interface s6-eth1
+        Port s6-eth3
+            Interface s6-eth3
+        Port s6-eth2
+            Interface s6-eth2
+        Port s6
+            Interface s6
+                type: internal
+    Bridge s7
+        fail_mode: secure
+        Port s7-eth2
+            Interface s7-eth2
+        Port s7-eth1
+            Interface s7-eth1
+        Port s7-eth3
+            Interface s7-eth3
+        Port s7
+            Interface s7
+                type: internal
+    ovs_version: "2.17.12"

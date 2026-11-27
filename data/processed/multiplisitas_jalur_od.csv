@@ -1,0 +1,17 @@
+topologi,pasangan_od,src,dst,jalur_saling_lepas
+A,OD-1,h5,h7,1
+A,OD-2,h7,h5,1
+A,OD-3,h6,h8,1
+A,OD-4,h8,h6,1
+A,OD-5,h5,h8,1
+A,OD-6,h6,h7,1
+A,OD-7,h1,h3,2
+A,OD-8,h3,h1,2
+B,OD-1,h5,h7,2
+B,OD-2,h7,h5,2
+B,OD-3,h6,h8,2
+B,OD-4,h8,h6,2
+B,OD-5,h5,h8,2
+B,OD-6,h6,h7,2
+B,OD-7,h1,h3,2
+B,OD-8,h3,h1,2
