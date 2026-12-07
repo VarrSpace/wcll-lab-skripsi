@@ -152,7 +152,7 @@ print(f"   maks = {hasil[best][0]:.4f}% ({best}, R_OD {hasil[best][1]:.1f}%); R_
       f"{min(r for _, r in hasil.values()):.1f}%")
 print(f"   dWCLL = {hasil[best][0]:.4f} - baseline {base_id} {base_med:.4f} = {hasil[best][0] - base_med:.4f} poin")
 print(f"   processed agregat_base_condition.csv: WCLL {br['wcll_pct']:.4f}% ({br['scenario_wcll']}), "
-      f"R_OD {br['r_od_scenario_wcll_pct']:.1f}%, R_OD min {br['r_od_min_pct']:.1f}%, dWCLL {br['delta_wcll_pct']:.4f}"
+      f"R_OD {br['r_od_scenario_wcll_pct']:.1f}%, R_OD min {br['r_od_min_pct']:.1f}%, dWCLL {br['delta_wcll_pp']:.4f}"
       f"  {cocok(hasil[best][0], br['wcll_pct'])}")
 seri = sorted(s for s in hasil if hasil[s][0] >= hasil[best][0] - TOL)
 rq2 = pd.read_csv(PROC / "tabel_rq2_base_condition.csv")

@@ -83,6 +83,6 @@ part["tautan_wcll"] = [";".join(sorted(set(";".join(summ[(summ.scenario_id == si
                                                  ["link_wcll"]).split(";")))) for t in part["tingkat_trafik"]]
 part["urut"] = part["tingkat_trafik"].map({"rendah": 0, "sedang": 1, "tinggi": 2})
 part = part.sort_values("urut")
-print(part[["tingkat_trafik", "wcll_pct", "delta_wcll_pct", "r_od_pct", "cov_pct", "tautan_wcll"]]
+print(part[["tingkat_trafik", "wcll_pct", "delta_wcll_pp", "r_od_pct", "cov_pct", "tautan_wcll"]]
       .round(3).to_string(index=False))
 print("   Bila R_OD < 100%, penurunan WCLL berarti trafik tidak terkirim, bukan ketahanan.\n")

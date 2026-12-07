@@ -48,36 +48,39 @@ def save(fig, name):
 
 # ---------------------------------------------------------------- Gambar 2.1
 def gambar_2_1():
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6))
+    """(a) normal, (b) satu tautan gagal dengan jalur alternatif, (c) dua tautan gagal tanpa jalur alternatif."""
+    fig, axes = plt.subplots(1, 3, figsize=(12.6, 3.9))
     pos = {"A": (0, 0), "P": (1.5, 0.9), "Q": (1.5, -0.9), "B": (3, 0)}
     links = [("A", "P"), ("P", "B"), ("A", "Q"), ("Q", "B")]
-    for ax, gagal, judul in ((axes[0], None, "(a) Operasi normal (baseline, k = 0)"),
-                             (axes[1], ("P", "B"), "(b) Tautan P–B gagal (k = 1)")):
+    cases = ((axes[0], (), ["A", "P", "B"], "(a) Operasi normal (k = 0)",
+              "Trafik A→B melalui jalur utama A–P–B"),
+             (axes[1], (("P", "B"),), ["A", "Q", "B"], "(b) Tautan P–B gagal (k = 1)",
+              "Ada jalur alternatif: trafik dialihkan ke A–Q–B;\nbeban A–Q dan Q–B bertambah"),
+             (axes[2], (("P", "B"), ("Q", "B")), None, "(c) P–B dan Q–B gagal (k = 2)",
+              "Tidak ada jalur alternatif: pasangan A→B terputus,\nR$_{OD}$ turun dan beban A→B hilang dari semua tautan"))
+    for ax, gagal, jalur, judul, catatan in cases:
         for a, b in links:
             (x1, y1), (x2, y2) = pos[a], pos[b]
-            if (a, b) == gagal:
+            if (a, b) in gagal:
                 ax.plot([x1, x2], [y1, y2], color=FAIL, lw=2, ls=(0, (4, 3)), zorder=1)
                 ax.text((x1 + x2) / 2 + 0.05, (y1 + y2) / 2 + 0.05, "×", color=FAIL, fontsize=22,
                         ha="center", va="center", weight="bold", zorder=3)
             else:
                 ax.plot([x1, x2], [y1, y2], color=GRAY, lw=2, zorder=1)
-        jalur = ["A", "P", "B"] if gagal is None else ["A", "Q", "B"]
-        for a, b in zip(jalur, jalur[1:]):
-            (x1, y1), (x2, y2) = pos[a], pos[b]
-            off = 0.16 if gagal is None else -0.16
-            arrow(ax, (x1 + 0.18, y1 + off * (1 if b != "B" else 1)), (x2 - 0.18, y2 + off),
-                  color=ACCENT, lw=2.6, ms=16)
+        if jalur:
+            off = 0.16 if jalur[1] == "P" else -0.16
+            for a, b in zip(jalur, jalur[1:]):
+                (x1, y1), (x2, y2) = pos[a], pos[b]
+                arrow(ax, (x1 + 0.18, y1 + off), (x2 - 0.18, y2 + off), color=ACCENT, lw=2.6, ms=16)
+        else:
+            ax.text(1.5, 0, "A→B\nterputus", ha="center", va="center", fontsize=11.5, color=FAIL, weight="bold")
         for n, (x, y) in pos.items():
             ax.add_patch(plt.Circle((x, y), 0.2, fc=FILL, ec=INK, lw=1.3, zorder=2))
             ax.text(x, y, n, ha="center", va="center", fontsize=13, weight="bold", zorder=3)
-        if gagal is None:
-            ax.text(1.5, -1.55, "Trafik A→B melalui jalur utama A–P–B", ha="center", fontsize=10.5)
-        else:
-            ax.text(1.5, -1.55, "Trafik A→B dialihkan ke jalur alternatif A–Q–B;\n"
-                                "beban tautan A–Q dan Q–B bertambah", ha="center", fontsize=10.5)
+        ax.text(1.5, -1.6, catatan, ha="center", fontsize=10)
         ax.set_title(judul, fontsize=11.5)
         ax.set_xlim(-0.5, 3.5)
-        ax.set_ylim(-2.0, 1.4)
+        ax.set_ylim(-2.1, 1.4)
         ax.set_aspect("equal")
         ax.axis("off")
     fig.tight_layout()
@@ -86,37 +89,46 @@ def gambar_2_1():
 
 # ---------------------------------------------------------------- Gambar 2.2
 def gambar_2_2():
-    fig, ax = plt.subplots(figsize=(8.2, 8.4))
-    ax.set_xlim(0, 10.4)
-    ax.set_ylim(0, 11)
+    """Kerangka konseptual dengan jenis variabel yang sama dengan rancangan eksperimen Bab III."""
+    fig, ax = plt.subplots(figsize=(10.4, 7.6))
+    ax.set_xlim(0, 13)
+    ax.set_ylim(0, 9.6)
     ax.axis("off")
-    w, h = 6.0, 0.82
-    x = 4.3
-    ys = [10.2, 8.95, 7.7, 6.45, 5.2, 3.95]
-    teks = [
-        "Konfigurasi topologi (Topologi A / Topologi B)\ndan permintaan trafik antarpasangan OD",
-        "Kegagalan k tautan (k = 0, 1, 2)\nmengubah graf jaringan",
-        "Jalur terpendek dihitung ulang pada graf tersisa\ndan dipasang sebagai aturan penerusan",
-        "Trafik terdistribusi ulang\nke tautan yang masih aktif",
-        "Beban setiap tautan antar-switch\ndiukur sebagai utilisasi per arah",
-        "WCLL (metrik utama)",
-    ]
-    for i, (y, t) in enumerate(zip(ys, teks)):
-        box(ax, x, y, w, h, t, weight="bold" if i == 5 else "normal", fill="#dce7f5" if i == 5 else FILL)
+    # kolom kiri: variabel bebas
+    box(ax, 1.75, 6.2, 3.1, 2.6, "VARIABEL BEBAS\n(diubah di dalam satu topologi)\n\n• Jumlah tautan gagal k = 0, 1, 2\n"
+        "• Taraf trafik: rendah, sedang,\n  tinggi\n\nFaktor skenario: identitas\ntautan gagal F$_s$", size=9.3,
+        fill="#e8f0fb", edge=ACCENT, lw=1.4)
+    # atas: faktor pembanding dan perancu
+    box(ax, 6.5, 8.75, 5.8, 1.15, "FAKTOR PEMBANDING: Topologi A vs Topologi B\nperancu yang ikut berbeda: jumlah tautan (8 vs 10), "
+        "kapasitas\nnominal agregat (8×C$_e$ vs 10×C$_e$), multiplisitas jalur (1,25 vs 2,00)", size=9, fill="#fff4e8",
+        edge="#c8591b", lw=1.4)
+    # proses
+    chain = ["Graf aktif G − F$_s$", "Jalur terpendek berbobot 1\n(aturan pemecah seri tetap)",
+             "Redistribusi trafik ke\ntautan yang masih aktif", "Utilisasi per arah dari\npenghitung tx_bytes OVS"]
+    ys = [7.0, 5.85, 4.7, 3.55]
+    for i, (y, t) in enumerate(zip(ys, chain)):
+        box(ax, 6.5, y, 3.6, 0.8, t, size=9.5)
         if i:
-            arrow(ax, (x, ys[i - 1] - h / 2), (x, y + h / 2 + 0.02))
-    yp = 2.45
-    ax.text(0.25, 3.12, "Metrik pendukung", ha="left", va="center", fontsize=10, style="italic", color="#444444")
-    for xx, t in ((1.6, "\u0394WCLL"), (4.3, "Jumlah pelanggaran\nambang (N$_\u03b8$)"),
-                  (7.0, "Critical-link\nfrequency (CLF)")):
-        box(ax, xx, yp, 2.4, 0.82, t, size=10.5)
-        arrow(ax, (x, ys[-1] - h / 2), (xx, yp + 0.43), color=GRAY, lw=1.1)
-    box(ax, 9.25, 3.95, 1.85, 1.25, "OD\nreachability\n(R$_{OD}$)", size=10, fill="#ffffff", edge=ACCENT, lw=1.4)
-    arrow(ax, (8.3, 3.95), (x + w / 2 + 0.03, 3.95), color=ACCENT, lw=1.3, ls="--")
-    arrow(ax, (9.25, 3.3), (8.25, yp), color=ACCENT, lw=1.3, ls="--", rad=-0.2)
-    ax.text(9.25, 4.7, "dibaca bersama\nseluruh metrik beban", ha="center", va="bottom", fontsize=9, color=ACCENT)
-    box(ax, x, 0.85, w, 0.75, "Profil ketahanan jaringan", weight="bold", fill="#dce7f5")
-    arrow(ax, (x, yp - 0.42), (x, 1.24), color=INK)
+            arrow(ax, (6.5, ys[i - 1] - 0.4), (6.5, y + 0.42))
+    arrow(ax, (3.32, 6.6), (4.68, 7.0))
+    arrow(ax, (3.32, 5.6), (4.68, 4.7), color=GRAY)
+    ax.text(3.95, 5.0, "laju per OD", fontsize=8, color="#555555", rotation=-33)
+    arrow(ax, (6.5, 8.16), (6.5, 7.42), color="#c8591b", ls="--")
+    # kolom kanan: variabel terikat
+    box(ax, 11.25, 5.3, 3.1, 3.5, "VARIABEL TERIKAT\n\nUtama: WCLL\n(maksimum spasial antartautan,\nrerata jendela ukur)\n\n"
+        "Pendamping wajib: R$_{OD}$\n(analitis dari graf)\n\nPendukung: ΔWCLL, U$_{maks}$,\nN$_θ$, CLF", size=9.3,
+        fill="#e9f5ee", edge="#1b8a5a", lw=1.4)
+    arrow(ax, (8.32, 3.55), (9.68, 4.6))
+    arrow(ax, (8.32, 7.0), (9.68, 6.6), color=GRAY, ls="--")
+    ax.text(8.6, 7.25, "OD tanpa jalur → R$_{OD}$", fontsize=8, color="#555555")
+    # bawah: variabel kontrol
+    box(ax, 6.5, 1.75, 11.4, 1.35, "VARIABEL KONTROL (sama pada kedua topologi)\nC$_e$ = 50 Mbit/s per tautan antar-switch • 8 pasangan OD "
+        "dan laju yang sama • UDP laju tetap • penerusan statis tanpa controller\n• warm-up, jendela ukur, interval sampling, "
+        "jumlah pengulangan • kisi θ • perangkat dan versi perangkat lunak", size=9, fill="#f3f3f3", edge=GRAY, lw=1.2)
+    arrow(ax, (6.5, 2.45), (6.5, 3.13), color=GRAY, ls="--")
+    box(ax, 11.25, 2.95, 3.1, 0.75, "Profil ketahanan terbatas pada\nruang skenario yang diuji", size=8.8, fill="#ffffff",
+        edge="#1b8a5a")
+    arrow(ax, (11.25, 3.53), (11.25, 3.35), color="#1b8a5a")
     fig.tight_layout()
     save(fig, "gambar_2_2_kerangka_konseptual.png")
 
@@ -143,6 +155,20 @@ def gambar_3_1():
         ax.text(5.4 + 0.375, y, t, ha="center", va="center", fontsize=11.5, color=INK)
         if i:
             arrow(ax, (5.4, y + gap - h / 2), (5.4, y + h / 2 + 0.01))
+    # Loop perbaikan: validasi (tahap 6) tidak lulus -> kembali ke pengembangan prototipe (tahap 3)
+    y6, y3 = (n - 6) * gap, (n - 3) * gap
+    ax.plot([5.4 + w / 2, 9.75, 9.75], [y6, y6, y3], color=FAIL, lw=1.4)
+    arrow(ax, (9.75, y3), (5.4 + w / 2 + 0.02, y3), color=FAIL, lw=1.4)
+    ax.text(9.85, (y6 + y3) / 2, "butir validasi\ntidak lulus:\nperbaiki dan\nulangi", ha="left", va="center",
+            fontsize=9, color=FAIL)
+    ax.text(5.4 + 0.2, y6 - 0.5, "lulus", ha="left", va="center", fontsize=9, color="#1b8a5a")
+    # uji pendahuluan (tahap 5) gagal memenuhi kriteria -> ulangi dengan kandidat lain
+    y5 = (n - 5) * gap
+    ax.annotate("", xy=(5.4 - w / 2 - 0.05, y5 + 0.18), xytext=(5.4 - w / 2 - 0.05, y5 - 0.18),
+                arrowprops=dict(arrowstyle="-|>", color=FAIL, lw=1.2, connectionstyle="arc3,rad=-1.6"))
+    ax.text(5.4 - w / 2 - 0.55, y5, "kriteria\nbelum\nterpenuhi", ha="right", va="center", fontsize=8, color=FAIL)
+    ax.set_xlim(-0.6, 11.6)
+    fig.set_size_inches(7.8, 7.6)
     fig.tight_layout()
     save(fig, "gambar_3_1_alur_penelitian.png")
 
@@ -175,11 +201,16 @@ def gambar_3_2():
             ax.text(x, hy, "h" + s[1:], ha="center", va="center", fontsize=9.5, color="#333333", zorder=3)
             ax.add_patch(plt.Circle((x, y), 0.27, fc=FILL, ec=INK, lw=1.3, zorder=2))
             ax.text(x, y, s, ha="center", va="center", fontsize=11.5, zorder=3)
+        degree = {n: sum(n in l for l in links) for n in POS}
+        for n, (x, y) in POS.items():
+            ax.text(x + 0.3, y + (0.3 if y < 0 else -0.33), f"d={degree[n]}", fontsize=8.5, color=ACCENT)
         if nama == "A":
-            judul = "(a) Topologi A: 8 switch, 8 tautan antar-switch, 4 bridge, λ(G) = 1"
+            judul = ("(a) Topologi A: |E| = 8, 4 sisi jembatan, λ(G) = 1, derajat 1–3 (rerata 2,0),\n"
+                     "jalur saling lepas per OD: 1 (OD-1 s.d. OD-6), 2 (OD-7, OD-8)")
         else:
-            judul = "(b) Topologi B: 8 switch, 10 tautan antar-switch, 0 bridge, λ(G) = 2"
-        ax.set_title(judul, fontsize=11.5)
+            judul = ("(b) Topologi B: |E| = 10, 0 sisi jembatan, λ(G) = 2, derajat 2–3 (rerata 2,5),\n"
+                     "jalur saling lepas per OD: 2 untuk semua OD; s5–s6 dan s7–s8 menaikkan derajat s5–s8 dari 1 ke 2")
+        ax.set_title(judul, fontsize=10.5)
         ax.set_xlim(-3.3, 3.3)
         ax.set_ylim(-1.95, 1.95)
         ax.set_aspect("equal")
@@ -187,7 +218,7 @@ def gambar_3_2():
     # legenda
     from matplotlib.lines import Line2D
     items = [Line2D([], [], color=INK, lw=2.2, label="Tautan antar-switch (C$_e$ = 50 Mbit/s)"),
-             Line2D([], [], color=FAIL, lw=2.2, ls=(0, (5, 3)), label="Bridge pada Topologi A"),
+             Line2D([], [], color=FAIL, lw=2.2, ls=(0, (5, 3)), label="Sisi jembatan (bridge edge) Topologi A"),
              Line2D([], [], color=ACCENT, lw=3.6, label="Tautan tambahan Topologi B (s5–s6, s7–s8)"),
              Line2D([], [], color=GRAY, lw=1.1, label="Tautan host–switch (tanpa batas kapasitas)")]
     fig.legend(handles=items, loc="lower center", ncol=2, frameon=False, fontsize=10, handlelength=3.2)
@@ -197,51 +228,63 @@ def gambar_3_2():
 
 # ---------------------------------------------------------------- Gambar 3.3
 def gambar_3_3():
-    fig, ax = plt.subplots(figsize=(9, 7.2))
-    ax.set_xlim(0, 12.4)
-    ax.set_ylim(0, 9.6)
+    """Arsitektur prototipe. Biru: kode yang dikembangkan penulis (paket wcll, Python). Abu-abu: perangkat lunak
+    pihak ketiga. Semua komponen berjalan di dalam VM mininet-lab; GNS3 hanya mengelola VM tersebut."""
+    OWN, OWN_EDGE, THIRD, THIRD_EDGE = "#dce7f5", INK, "#e9e9e9", GRAY
+    fig, ax = plt.subplots(figsize=(9.6, 8.4))
+    ax.set_xlim(0, 13)
+    ax.set_ylim(0, 11)
     ax.axis("off")
-    box(ax, 1.55, 6.3, 2.6, 2.5, "Masukan\n\nDefinisi topologi\nMatriks trafik\nDaftar skenario beku\nParameter run",
-        size=10, fill="#ffffff")
-    ax.add_patch(Rectangle((3.15, 0.25), 9.0, 9.1, fill=False, ec=GRAY, lw=1.1, ls=(0, (4, 3))))
-    ax.text(12.05, 9.15, "VM mininet-lab (Ubuntu, QEMU/KVM) dikelola GNS3", ha="right", va="top", fontsize=9.5,
-            color="#555555", style="italic")
-    box(ax, 7.4, 8.15, 4.6, 0.7, "Experiment Runner", weight="bold", fill="#dce7f5")
-    ax.text(9.85, 8.15, "memanggil modul sesuai\nlinimasa satu run", ha="left", va="center", fontsize=8.8,
-            color="#555555", style="italic")
-    arrow(ax, (2.85, 7.2), (5.1, 8.05))
-    mods = ["Topology\nModule", "Failure Scenario\nModule", "Path/Forwarding\nModule", "Traffic\nModule",
-            "Measurement\nModule"]
-    xs = [4.2, 5.8, 7.4, 9.0, 10.6]
-    ym = 6.25
-    for xx, m in zip(xs, mods):
+    ax.add_patch(Rectangle((0.2, 0.9), 12.6, 9.9, fill=False, ec=GRAY, lw=1.1, ls=(0, (4, 3))))
+    ax.text(12.7, 10.62, "VM mininet-lab (Ubuntu 22.04, QEMU/KVM), dikelola GNS3 3.1", ha="right", va="top",
+            fontsize=9.5, color="#555555", style="italic")
+    box(ax, 1.75, 9.15, 2.7, 1.45, "Masukan (YAML/CSV)\ntopologi, matriks trafik,\ndaftar skenario,\nparameter run",
+        size=9, fill="#ffffff")
+    box(ax, 7.6, 9.45, 4.8, 0.7, "Experiment Runner (runner.py, cli.py)", weight="bold", fill=OWN, size=10)
+    arrow(ax, (3.1, 9.3), (5.18, 9.42))
+    mods = [("Topology\nModule", 3.75), ("Failure Scenario\nModule", 5.55), ("Path/Forwarding\nModule", 7.35),
+            ("Measurement\nModule", 9.15), ("Traffic\nModule", 11.15)]
+    ym = 7.75
+    for m, xx in mods:
         pf = "Path" in m
-        box(ax, xx, ym, 1.45, 1.0, m, size=9.5, fill="#dce7f5" if pf else FILL, edge=ACCENT if pf else INK,
-            lw=1.6 if pf else 1.2)
-        arrow(ax, (7.4, 7.8), (xx, ym + 0.52), color=GRAY, lw=1.0)
-    ax.add_patch(FancyBboxPatch((3.5, 3.15), 7.8, 1.45, boxstyle="square,pad=0", fc="#f6f6f6", ec=INK, lw=1.2))
-    ax.text(7.4, 4.25, "Mininet / Open vSwitch", ha="center", va="center", fontsize=11, weight="bold")
-    ax.text(7.4, 3.65, "switch s1\u2013s8 (failMode secure, OpenFlow 1.3, tanpa controller),\nhost h1\u2013h8, tautan TCLink",
-            ha="center", va="center", fontsize=8.8)
-    lbl = ["membangun\ntopologi", "configLinkStatus\ndown/up", "add-flow\n(satu-satunya\npenulis aturan)",
-           "iperf3 UDP\nper OD", "dump-ports\n(tx_bytes)"]
-    for xx, l in zip(xs, lbl):
-        pf = "add-flow" in l
-        if "dump" in l:
-            arrow(ax, (xx, 4.62), (xx, ym - 0.52), color=INK)
+        box(ax, xx, ym, 1.65, 1.0, m, size=9, fill=OWN, edge=ACCENT if pf else OWN_EDGE, lw=1.8 if pf else 1.2)
+        arrow(ax, (7.6, 9.1), (xx, ym + 0.52), color=GRAY, lw=0.9)
+    box(ax, 1.55, 7.75, 1.9, 1.0, "NetworkX 2.4\n(graf, jalur\nterpendek)", size=8.6, fill=THIRD, edge=THIRD_EDGE)
+    arrow(ax, (2.5, 7.75), (2.92, 7.75), color=GRAY, lw=1.0, ls=":")
+    ax.text(1.55, 7.05, "dipakai Topology dan\nPath/Forwarding Module", ha="center", va="top", fontsize=7.6, color="#555555")
+    ax.add_patch(Rectangle((2.7, 4.55), 7.4, 1.35, fc=THIRD, ec=INK, lw=1.2))
+    ax.text(6.35, 5.5, "Mininet 2.3.0 / Open vSwitch 2.17.12", ha="center", va="center", fontsize=10.5, weight="bold")
+    ax.text(6.35, 4.95, "switch s1–s8 (failMode secure, OpenFlow 1.3, tanpa controller),\nhost h1–h8, tautan TCLink",
+            ha="center", va="center", fontsize=8.6)
+    box(ax, 11.4, 5.22, 2.2, 1.35, "iperf3 3.9\n(berjalan di\nhost h1–h8)", size=8.6, fill=THIRD, edge=THIRD_EDGE)
+    ax.add_patch(Rectangle((2.7, 3.55), 9.8, 0.75, fc=THIRD, ec=THIRD_EDGE, lw=1.0))
+    ax.text(7.6, 3.92, "Kernel Linux 5.15: network namespace, veth, tc HTB (pembentuk kapasitas C$_e$)", ha="center",
+            va="center", fontsize=8.8)
+    labels = ["membangun\ntopologi", "configLinkStatus\ndown/up", "add-flow\n(satu-satunya\npenulis aturan)",
+              "dump-ports\n(tx_bytes)", "menjalankan\niperf3 per OD"]
+    for (m, xx), label in zip(mods, labels):
+        pf = "add-flow" in label
+        if "dump" in label:
+            arrow(ax, (xx, 5.92), (xx, ym - 0.52), color=INK)
+        elif "iperf3" in label:
+            arrow(ax, (xx, ym - 0.52), (xx, 5.92), color=INK)
         else:
-            arrow(ax, (xx, ym - 0.52), (xx, 4.62), color=ACCENT if pf else INK, lw=1.8 if pf else 1.3)
-        ax.text(xx + 0.08, 5.2, l, ha="left", va="center", fontsize=7.8, color=ACCENT if pf else "#333333")
-    # data mentah dicatat oleh Traffic dan Measurement Module
-    ax.plot([11.33, 11.75, 11.75], [ym, ym, 2.05], color=INK, lw=1.3)
-    arrow(ax, (11.75, 2.3), (11.75, 2.04))
-    box(ax, 10.6, 1.55, 2.4, 0.95, "Data mentah\n(counter port, JSON iperf3)", size=9, fill="#ffffff")
-    ax.text(11.62, 2.62, "dicatat per run", ha="right", va="center", fontsize=8, color="#333333")
-    box(ax, 7.55, 1.55, 2.1, 0.95, "WCLL Analysis\nModule", size=9.5)
-    box(ax, 4.75, 1.55, 2.1, 0.95, "Result Export\nModule", size=9.5)
-    arrow(ax, (9.4, 1.55), (8.62, 1.55))
-    arrow(ax, (6.5, 1.55), (5.82, 1.55))
-    ax.text(4.75, 0.62, "berkas CSV dan log", ha="center", fontsize=9, style="italic", color="#333333")
+            arrow(ax, (xx, ym - 0.52), (xx, 5.92), color=ACCENT if pf else INK, lw=1.8 if pf else 1.3)
+        ax.text(xx + 0.08, 6.6, label, ha="left", va="center", fontsize=7.4, color=ACCENT if pf else "#333333")
+    box(ax, 11.0, 2.2, 2.6, 0.95, "Data mentah\n(penghitung port,\nJSON iperf3)", size=8.6, fill="#ffffff")
+    ax.plot([10.0, 12.6, 12.6], [9.45, 9.45, 2.2], color=INK, lw=1.2)
+    arrow(ax, (12.6, 2.2), (12.32, 2.2))
+    ax.text(12.5, 2.95, "Runner menulis\ndata per run", ha="right", va="center", fontsize=7.6, color="#333333")
+    box(ax, 7.6, 2.2, 2.4, 0.95, "WCLL Analysis Module\n(analysis.py, report.py)", size=8.4, fill=OWN)
+    box(ax, 4.2, 2.2, 2.4, 0.95, "Result Export Module\n(export.py)", size=8.4, fill=OWN)
+    arrow(ax, (9.7, 2.2), (8.82, 2.2))
+    arrow(ax, (6.38, 2.2), (5.42, 2.2))
+    ax.text(4.2, 1.45, "berkas CSV dan log", ha="center", fontsize=8.6, style="italic", color="#333333")
+    from matplotlib.patches import Patch
+    ax.legend(handles=[Patch(fc=OWN, ec=INK, label="Dikembangkan penulis (paket wcll, Python)"),
+                       Patch(fc=OWN, ec=ACCENT, lw=1.8, label="Satu-satunya modul yang mengubah aturan OVS"),
+                       Patch(fc=THIRD, ec=THIRD_EDGE, label="Perangkat lunak pihak ketiga")],
+              loc="lower center", bbox_to_anchor=(0.5, -0.02), ncol=3, fontsize=8, frameon=False)
     fig.tight_layout()
     save(fig, "gambar_3_3_arsitektur_prototipe.png")
 

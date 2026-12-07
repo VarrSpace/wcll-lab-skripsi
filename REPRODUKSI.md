@@ -11,7 +11,7 @@ di Mininet/OVS di dalam VM itu.
 
 | Perintah | Fungsi | Root |
 |---|---|---|
-| `python3 -m unittest discover -s tests` | uji unit (49 uji) | tidak |
+| `python3 -m unittest discover -s tests` | uji unit (80 uji) | tidak |
 | `python3 cli.py graph --topo A B` | sifat graf, gambar topologi | tidak |
 | `sudo python3 cli.py build --topo A` | bangun topologi, cek failMode dan peta port | ya |
 | `sudo python3 cli.py pilot --nomor N [--olah]` | Pilot 1 sampai 5 | ya |
@@ -20,6 +20,13 @@ di Mininet/OVS di dalam VM itu.
 | `sudo python3 cli.py run --all` | seluruh matriks eksperimen (450 run) | ya |
 | `python3 cli.py analyze` | metrik Bab 3.8 dan tabel/grafik Tahap 8 | tidak |
 | `sudo python3 cli.py demo --topo A --scenario A-k1-01` | satu run singkat untuk presentasi | ya |
+| `python3 cli.py freeze --pelengkap-k2` | daftar pelengkap seluruh kombinasi k = 2 (sekali saja) | tidak |
+| `sudo python3 cli.py run --all --cakupan pelengkap` | run pelengkap k = 2 (945 run) | ya |
+| `python3 cli.py analyze --cakupan lengkap` | analisis daftar beku + pelengkap ke `data/processed/k2_lengkap` | tidak |
+| `python3 cli.py sensitivitas` | analisis sensitivitas dan pemeriksaan tambahan | tidak |
+| `python3 cli.py validate --batas-atas-ulang` | penilaian ulang butir batas atas dari bukti tersimpan | tidak |
+| `sudo python3 cli.py validate --mekanisme-batas-atas` | uji mekanisme kelebihan permintaan | ya |
+| `sudo python3 cli.py topologi-aktif --topo A --scenario ID` | bukti topologi aktif + PNG/SVG | ya |
 
 ## Lingkungan yang dipakai
 
@@ -150,3 +157,25 @@ Pengaman otomatis: run diberi `PERIKSA` bila laju diterima iperf3 < 99,8% atau u
   seri.
 - `cli.py demo` memakai metode yang sama dengan run eksperimen, tetapi jendela lebih pendek dan tidak menulis ke
   `data/raw`.
+
+## Run pelengkap seluruh kombinasi k = 2 (revisi pembimbing, Desember 2026)
+
+Daftar beku (`failure_scenarios.csv`) tidak diubah. Kombinasi dua tautan yang belum diuji ditulis ke daftar
+terpisah dan diberi tag sendiri, lalu dijalankan dengan parameter final yang sama (`config/params.yaml` tidak
+diubah): 63 skenario × 3 taraf × 5 pengulangan = 945 run, ±93 s per run, sehingga ±24–25 jam waktu VM.
+
+```bash
+python3 cli.py freeze --pelengkap-k2           # menulis failure_scenarios_k2_lengkap.csv (sekali saja)
+git add failure_scenarios_k2_lengkap.csv && git commit -m "Daftar pelengkap seluruh kombinasi k = 2"
+git tag -a skenario-k2-lengkap -m "Daftar pelengkap k = 2 (63 skenario)"
+# di VM, sesi diam, browser dan Zoom di laptop ditutup (lihat Syarat fidelity):
+sudo python3 cli.py run --all --cakupan pelengkap > logs/pelengkap_k2.log 2>&1   # dapat dilanjutkan bila terputus
+python3 cli.py analyze                         # daftar beku -> data/processed (tidak berubah)
+python3 cli.py analyze --cakupan lengkap       # beku + pelengkap -> data/processed/k2_lengkap
+sudo python3 cli.py validate --mekanisme-batas-atas   # evidence/kasus_mekanisme/
+sudo python3 cli.py topologi-aktif --topo A --scenario A-k2-07   # evidence/topologi_aktif/
+```
+
+Run pelengkap mencatat commit cabang revisi di `commit_kode`, sehingga dapat dibedakan dari 450 run utama
+(`2579ada`). Hasil analitis untuk kombinasi yang sama sudah tersedia di
+`data/processed/sensitivitas/k2_lengkap_analitis.csv` dan dapat dibandingkan langsung dengan hasil terukur.
