@@ -105,7 +105,7 @@ def rq2_table(instances, scenarios, tolerance):
         r_worst = tied["r_od_pct"].min()
         rows.append({
             "topologi": topo, "k": k, "tingkat_trafik": level, "wcll_pct": round(worst["wcll_pct"], 3),
-            "delta_wcll_pct": round(worst["delta_wcll_pct"], 3),
+            "delta_wcll_pp": round(worst["delta_wcll_pp"], 3),
             "scenario_wcll_seri": ";".join(tied["scenario_id"]),
             "tautan_gagal_seri": " | ".join(scenarios.loc[s, "tautan_gagal"] for s in tied["scenario_id"]),
             "r_od_scenario_wcll_pct": ";".join(f"{v:g}" for v in tied["r_od_pct"]),
@@ -120,20 +120,20 @@ def rq4_ranking(instances, scenarios, tops, tolerance):
     table = instances[instances["k"] > 0].merge(tops, on=["topologi", "scenario_id", "tingkat_trafik"])
     table = table.join(scenarios[["tautan_gagal", "kelas_pemilihan"]], on="scenario_id")
     table["penanda"] = ["[R]" if v < 100 else "" for v in table["r_od_pct"]]
-    table["peringkat"] = (table.groupby(["topologi", "tingkat_trafik"])["delta_wcll_pct"]
+    table["peringkat"] = (table.groupby(["topologi", "tingkat_trafik"])["delta_wcll_pp"]
                           .transform(lambda v: tie_rank(v, tolerance)).astype(int))
     cols = ["topologi", "tingkat_trafik", "peringkat", "scenario_id", "k", "tautan_gagal", "kelas_pemilihan",
-            "wcll_pct", "delta_wcll_pct", "r_od_pct", "link_wcll", "cov_pct", "penanda"]
+            "wcll_pct", "delta_wcll_pp", "r_od_pct", "link_wcll", "cov_pct", "penanda"]
     table = _level_order(table[cols]).sort_values(["topologi", "tingkat_trafik", "peringkat", "scenario_id"])
-    return table.round({"wcll_pct": 3, "delta_wcll_pct": 3, "cov_pct": 4}).reset_index(drop=True)
+    return table.round({"wcll_pct": 3, "delta_wcll_pp": 3, "cov_pct": 4}).reset_index(drop=True)
 
 
 def rq4_base_ranking(rq2, tolerance):
     table = rq2[rq2["k"] > 0].copy()
-    table["peringkat"] = (table.groupby("topologi")["delta_wcll_pct"]
+    table["peringkat"] = (table.groupby("topologi")["delta_wcll_pp"]
                           .transform(lambda v: tie_rank(v, tolerance)).astype(int))
     return table.sort_values(["topologi", "peringkat", "k", "tingkat_trafik"])[
-        ["topologi", "peringkat", "k", "tingkat_trafik", "delta_wcll_pct", "wcll_pct", "scenario_wcll_seri",
+        ["topologi", "peringkat", "k", "tingkat_trafik", "delta_wcll_pp", "wcll_pct", "scenario_wcll_seri",
          "r_od_scenario_wcll_pct", "r_od_min_pct", "penanda"]].reset_index(drop=True)
 
 
@@ -159,7 +159,7 @@ def rq3_table(rq2, n_base, graph, multiplicity_mean):
         rows.append({
             "k": key[0], "tingkat_trafik": key[1], "wcll_A_pct": ra["wcll_pct"], "wcll_B_pct": rb["wcll_pct"],
             "selisih_wcll_B_min_A": round(rb["wcll_pct"] - ra["wcll_pct"], 3),
-            "delta_wcll_A_pct": ra["delta_wcll_pct"], "delta_wcll_B_pct": rb["delta_wcll_pct"],
+            "delta_wcll_A_pp": ra["delta_wcll_pp"], "delta_wcll_B_pp": rb["delta_wcll_pp"],
             "r_od_scenario_wcll_A": ra["r_od_scenario_wcll_pct"], "r_od_scenario_wcll_B": rb["r_od_scenario_wcll_pct"],
             "r_od_min_A": ra["r_od_min_pct"], "r_od_min_B": rb["r_od_min_pct"],
             "r_od_rerata_A": ra["r_od_rerata_pct"], "r_od_rerata_B": rb["r_od_rerata_pct"],
@@ -415,12 +415,12 @@ def figure_clf(clf, path):
 
 def figure_ranking(ranking, level, path):
     plt = _plt()
-    part = ranking[ranking["tingkat_trafik"] == level].sort_values(["delta_wcll_pct", "scenario_id"])
+    part = ranking[ranking["tingkat_trafik"] == level].sort_values(["delta_wcll_pp", "scenario_id"])
     fig, ax = plt.subplots(figsize=(7.5, 0.28 * len(part) + 1.2))
     y = range(len(part))
-    ax.barh(list(y), part["delta_wcll_pct"], color=[TOPO_COLOR[t] for t in part["topologi"]], height=0.7)
+    ax.barh(list(y), part["delta_wcll_pp"], color=[TOPO_COLOR[t] for t in part["topologi"]], height=0.7)
     labels = [f"{r.scenario_id} ({r.tautan_gagal}){' [R]' if r.penanda else ''}" for r in part.itertuples()]
-    for position, value in zip(y, part["delta_wcll_pct"]):
+    for position, value in zip(y, part["delta_wcll_pp"]):
         if abs(value) < 0.5:
             ax.text(0.4, position, f"≈ 0 ({value:+.3f})", va="center", fontsize=7, color=INK2)
     ax.set_yticks(list(y))
@@ -512,7 +512,7 @@ def flow_count_check(instances, dir_rows, cfg):
 def path_shift_markdown(od_rows, dir_rows, ranking, level="tinggi", check=None):
     """Ringkasan fakta per skenario k > 0 dengan R_OD 100% dan |dWCLL| di atas toleransi; tanpa penjelasan sebab."""
     top = ranking[(ranking["tingkat_trafik"] == level) & (ranking["r_od_pct"] >= 100)
-                  & (ranking["delta_wcll_pct"].abs() > 0.05)]
+                  & (ranking["delta_wcll_pp"].abs() > 0.05)]
     lines = ["# Perpindahan jalur pada skenario dengan R_OD 100% dan \u0394WCLL \u2260 0", "",
              f"Sumber: `data/raw/paths/` (semua run), `tabel_rq4_peringkat_instance.csv` (taraf {level}).",
              "Isi berkas ini fakta jalur dan jumlah aliran per arah; penjelasan sebab ditulis penulis.",
@@ -521,10 +521,10 @@ def path_shift_markdown(od_rows, dir_rows, ranking, level="tinggi", check=None):
         lines += ["Fakta hitung untuk seluruh failure instance (`wcll_vs_aliran_maks.csv`): WCLL terukur sama dengan "
                   "n_maks x laju per OD x 1,029 / C_e, dengan n_maks = jumlah aliran terbanyak pada satu arah tautan; "
                   f"selisih absolut terbesar {check['selisih_poin'].abs().max():.4f} poin pada {len(check)} instance.", ""]
-    for r in top.sort_values(["topologi", "delta_wcll_pct"], ascending=[True, False]).itertuples():
+    for r in top.sort_values(["topologi", "delta_wcll_pp"], ascending=[True, False]).itertuples():
         ods = od_rows[od_rows["scenario_id"] == r.scenario_id]
         dirs = dir_rows[dir_rows["scenario_id"] == r.scenario_id]
-        lines += [f"## {r.scenario_id} (gagal: {r.tautan_gagal}), \u0394WCLL {r.delta_wcll_pct:+.3f} poin, "
+        lines += [f"## {r.scenario_id} (gagal: {r.tautan_gagal}), \u0394WCLL {r.delta_wcll_pp:+.3f} poin, "
                   f"WCLL {r.wcll_pct:.3f}% di {r.link_wcll}", ""]
         changed = ods[ods["status"] != "sama"]
         lines += ["| OD | Jalur baseline | Jalur skenario |", "|---|---|---|"]

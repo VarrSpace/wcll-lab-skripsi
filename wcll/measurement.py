@@ -31,18 +31,34 @@ def parse_dump_ports(text):
     return stats
 
 
-def read_switch(sw):
+def read_switch(sw, timing=None):
+    """(waktu tengah pembacaan, statistik port). Bila timing diberikan, waktu mulai dan selesai dicatat."""
     before = time.time()
     out = subprocess.check_output(OFCTL + ["dump-ports", sw], text=True)
-    return (before + time.time()) / 2, parse_dump_ports(out)
+    after = time.time()
+    if timing is not None:
+        timing.append({"switch": sw, "t_mulai": f"{before:.6f}", "t_selesai": f"{after:.6f}"})
+    return (before + after) / 2, parse_dump_ports(out)
 
 
-def sample_once(switches, ports, run_id, scenario_id):
-    readings = {sw: read_switch(sw) for sw in switches}
+def sample_once(switches, ports, run_id, scenario_id, timing=None):
+    """Satu sampel penghitung untuk seluruh tautan antar-switch.
+
+    Switch dibaca berurutan, sehingga waktu baca antar-switch berselisih puluhan milidetik. Stempel waktu
+    baris tautan adalah rerata waktu baca kedua switch ujungnya; waktu baca per switch dicatat terpisah
+    (timing) tanpa mengubah skema link_counter_raw.csv. Port yang hilang atau penghitung yang tidak
+    terbaca menimbulkan galat, sehingga run dicatat GAGAL dan tidak diam-diam memakai nilai kosong.
+    """
+    readings = {sw: read_switch(sw, timing) for sw in switches}
     rows = []
     for link in ports["links"]:
         a_time, a_stats = readings[link["endpoint_a"]]
         b_time, b_stats = readings[link["endpoint_b"]]
+        missing = [f"{sw}:{port}" for sw, port, stats in ((link["endpoint_a"], link["ovs_port_a"], a_stats),
+                                                         (link["endpoint_b"], link["ovs_port_b"], b_stats))
+                   if port not in stats or stats[port]["tx_bytes"] is None]
+        if missing:
+            raise RuntimeError(f"penghitung port tidak terbaca: {', '.join(missing)}")
         a, b = a_stats[link["ovs_port_a"]], b_stats[link["ovs_port_b"]]
         rows.append({
             "timestamp": f"{(a_time + b_time) / 2:.6f}", "run_id": run_id, "scenario_id": scenario_id,
@@ -56,8 +72,12 @@ def sample_once(switches, ports, run_id, scenario_id):
     return rows
 
 
-def run_window(switches, ports, run_id, scenario_id, window_s, interval_s):
-    """Sampel pada awal jendela, tiap interval, dan akhir jendela (jadwal tanpa drift)."""
+def run_window(switches, ports, run_id, scenario_id, window_s, interval_s, timing=None):
+    """Sampel pada awal jendela, tiap interval, dan akhir jendela (jadwal tanpa drift).
+
+    Utilisasi dihitung dari stempel waktu aktual sampel pertama dan terakhir, bukan dari interval nominal,
+    sehingga keterlambatan jadwal tidak menggeser hasil. timing (opsional) menerima waktu baca per switch.
+    """
     start = time.monotonic()
     count = int(round(window_s / interval_s))
     rows = []
@@ -65,5 +85,8 @@ def run_window(switches, ports, run_id, scenario_id, window_s, interval_s):
         delay = start + i * interval_s - time.monotonic()
         if delay > 0:
             time.sleep(delay)
-        rows.extend(sample_once(switches, ports, run_id, scenario_id))
+        part = [] if timing is not None else None
+        rows.extend(sample_once(switches, ports, run_id, scenario_id, part))
+        if timing is not None:
+            timing.extend(dict(r, sampel=i) for r in part)
     return rows

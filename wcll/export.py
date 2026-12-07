@@ -1,4 +1,4 @@
-"""Result Export Module (Tabel 3.7): skema berkas tetap sesuai Tabel 3.9.
+"""Result Export Module: skema berkas tetap sesuai Tabel 3.12 Bab III (nomor lama: Tabel 3.9).
 
 Berkas mentah hanya ditambah per baris, tidak pernah ditulis ulang.
 """
@@ -18,7 +18,7 @@ SCHEMA = {
     "link_utilization.csv": ["run_id", "link_id", "arah", "bitrate_bps", "kapasitas_bps", "utilisasi_pct",
                              "utilisasi_link_pct"],
     "wcll_summary.csv": ["run_id", "scenario_id", "topologi", "k", "tingkat_trafik", "wcll_pct", "link_wcll",
-                         "delta_wcll_pct", "jumlah_pelanggaran_ambang"],
+                         "delta_wcll_pp", "jumlah_pelanggaran_ambang"],
     "reachability.csv": ["run_id", "scenario_id", "pasangan_diuji", "pasangan_terjangkau", "r_od_pct",
                          "daftar_pasangan_terputus"],
     "traffic_endpoints.csv": ["run_id", "pasangan_od", "laju_diminta_bps", "laju_diterima_bps", "loss_pct"],
@@ -39,13 +39,24 @@ def append_rows(directory, filename, rows):
     return path
 
 
+def write_rows(path, rows, columns):
+    """Tulis berkas log pendamping (bukan berkas skema Tabel 3.12), misalnya waktu baca per switch."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=columns, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+    return path
+
+
 def write_table(path, frame, columns=None):
     """Tulis berkas terolah. Jika nama ada di skema, kolomnya diperiksa."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     columns = columns or SCHEMA.get(path.name) or list(frame.columns)
     if path.name in SCHEMA and list(columns) != SCHEMA[path.name]:
-        raise ValueError(f"kolom {path.name} tidak sesuai Tabel 3.9")
+        raise ValueError(f"kolom {path.name} tidak sesuai Tabel 3.12")
     frame.reindex(columns=columns).to_csv(path, index=False)
     return path
 

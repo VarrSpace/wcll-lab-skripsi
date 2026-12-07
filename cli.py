@@ -233,6 +233,8 @@ def cmd_freeze(args):
     from wcll import failure
 
     cfg = runner.load_config(args.config_dir)
+    if args.pelengkap_k2:
+        return freeze_supplement(cfg)
     seed = cfg.params["seed"]
     if not isinstance(seed, int):
         raise SystemExit("Seed belum ditetapkan di config/params.yaml")
@@ -266,8 +268,38 @@ def cmd_freeze(args):
     return 0
 
 
+def freeze_supplement(cfg):
+    """Daftar pelengkap seluruh kombinasi k = 2 yang belum ada di daftar beku. Daftar beku tidak disentuh."""
+    import pandas as pd
+    from datetime import date
+
+    from wcll import failure
+
+    if runner.has_freeze_tag(runner.SUPPLEMENT_TAG):
+        raise SystemExit(f"Tag {runner.SUPPLEMENT_TAG} sudah ada; daftar pelengkap tidak boleh diubah.")
+    frozen = runner.load_scenarios(cfg, "beku")
+    rows = []
+    for name in ("A", "B"):
+        rows += failure.complete_k2(cfg.topo(name), frozen, date.today().isoformat())
+    pd.DataFrame(rows, columns=failure.SCENARIO_COLUMNS).to_csv(cfg.supplement_file, index=False)
+    count = {}
+    for row in rows:
+        count[row["topologi"]] = count.get(row["topologi"], 0) + 1
+    print(f"{cfg.supplement_file.name}: {len(rows)} skenario pelengkap {count}. Commit lalu beri tag {runner.SUPPLEMENT_TAG}.")
+    return 0
+
+
 def cmd_validate(args):
     cfg = runner.load_config(args.config_dir)
+    if args.batas_atas_ulang:
+        print(runner.reevaluate_overload(ROOT / "evidence").drop(columns=["rincian"]).to_string(index=False))
+        return 0
+    if args.mekanisme_batas_atas:
+        try:
+            print(runner.run_overload_mechanism(cfg, args.topo).to_string(index=False))
+        finally:
+            export.give_back_to_sudo_user(ROOT / "evidence")
+        return 0
     if args.gabung_host:
         print(runner.validation_host_merge(cfg, args.topo, args.gabung_host))
         return 0
@@ -293,7 +325,7 @@ def cmd_run(args):
     if not scenario_ids and not args.all:
         raise SystemExit("Pilih --all atau --scenario <id>")
     try:
-        results = runner.run_matrix(cfg, scenario_ids, args.tingkat, args.repetisi, args.allow_dirty)
+        results = runner.run_matrix(cfg, scenario_ids, args.tingkat, args.repetisi, args.allow_dirty, args.cakupan)
     finally:
         export.give_back_to_sudo_user(cfg.data_dir, cfg.logs_dir)
     failed = [r for r in results if r["error"]]
@@ -306,16 +338,20 @@ def cmd_analyze(args):
     missing = runner.find_todos({"kisi": cfg.params.get("kisi_theta_pct"), "seri": cfg.params.get("toleransi_seri_pct")})
     if missing:
         raise SystemExit("Masih TODO: " + ", ".join(missing))
-    scenarios = runner.load_scenarios(cfg)
+    scenarios = runner.load_scenarios(cfg, args.cakupan)
     capacities = {name: cfg.topo(name).capacity_bps() for name in {s["topologi"] for s in scenarios}}
+    # Daftar beku -> data/processed (hasil utama); daftar lengkap -> data/processed/k2_lengkap.
+    out_dir = cfg.processed_dir() if args.cakupan == "beku" else cfg.processed_dir() / "k2_lengkap"
     try:
-        result = analysis.analyze(cfg.raw_dir(), cfg.processed_dir(), capacities, cfg.params["kisi_theta_pct"],
-                                  cfg.params["toleransi_seri_pct"])
+        result = analysis.analyze(cfg.raw_dir(), out_dir, capacities, cfg.params["kisi_theta_pct"],
+                                  cfg.params["toleransi_seri_pct"], [s["scenario_id"] for s in scenarios])
     finally:
         export.give_back_to_sudo_user(cfg.processed_dir())
     print(f"Run tercatat: {result['run_tercatat']}, dianalisis: {result['run_dianalisis']}, "
           f"gagal dilewati: {result['run_gagal_dilewati']}, ber-PERIKSA tetap dipakai: {result['run_periksa_dipakai']}")
     print(result["base"].to_string(index=False))
+    if args.cakupan != "beku":
+        return 0
     try:
         built = report.build(cfg, cfg.processed_dir(), ROOT / "figures", cfg.scenario_file)
     finally:
@@ -323,6 +359,47 @@ def cmd_analyze(args):
     print("Tabel Tahap 8:", ", ".join(built["tabel"]))
     print("Grafik Tahap 8:", ", ".join(built["grafik"]))
     return 0
+
+
+def cmd_sensitivity(args):
+    """Analisis sensitivitas dan pemeriksaan tambahan; tanpa root, tanpa Mininet."""
+    from wcll import sensitivity
+
+    cfg = runner.load_config(args.config_dir)
+    scenarios = runner.load_scenarios(cfg, "beku")
+    out = cfg.processed_dir() / "sensitivitas"
+    result = sensitivity.run_all(cfg, scenarios, cfg.processed_dir(), out, ROOT / "evidence" / "eksperimen_fidelity.csv")
+    import pandas as pd
+
+    pd.set_option("display.width", 220, "display.max_columns", 30)
+    for name in ("pemecah_seri_base_condition", "urutan_sisi", "k2_lengkap_ringkasan", "pengeluaran_idle_rendah",
+                 "contoh_cov"):
+        if name in result:
+            print(f"== {name}")
+            print(result[name].to_string(index=False))
+    gap = result["model_vs_terukur"]["selisih_pp"].abs().max()
+    print(f"== selisih maksimum WCLL terukur vs analitis: {gap:.4f} poin persentase")
+    print(f"Tabel ditulis ke {out}")
+    return 0
+
+
+def cmd_live(args):
+    """Bukti topologi aktif: baca keadaan OVS/Mininet, periksa otomatis, gambar PNG dan SVG untuk GNS3."""
+    from wcll import live
+
+    cfg = runner.load_config(args.config_dir)
+    scenarios = {s["scenario_id"]: s for s in runner.load_scenarios(cfg, args.cakupan)}
+    if args.scenario not in scenarios:
+        raise SystemExit(f"Skenario {args.scenario} tidak ada pada cakupan {args.cakupan}")
+    out = ROOT / "evidence" / "topologi_aktif"
+    try:
+        snap, items, ok = live.take_snapshot(cfg, args.topo, scenarios[args.scenario], out, ping=not args.tanpa_ping)
+    finally:
+        export.give_back_to_sudo_user(out)
+    for item in items:
+        print(f"{item['status']:6} {item['butir']}: {item['terbaca']} (diharapkan {item['diharapkan']})")
+    print(f"Berkas: {out}/topologi_aktif_{args.scenario}.{{json,png,svg,txt}}")
+    return 0 if ok else 1
 
 
 def cmd_demo(args):
@@ -358,9 +435,24 @@ def main():
     run.add_argument("--repetisi", type=int)
     run.add_argument("--allow-dirty", action="store_true", help="dicatat di kolom catatan")
     run.add_argument("--resume", action="store_true", help="perilaku bawaan: run berhasil tidak diulang")
+    run.add_argument("--cakupan", default="beku", choices=["beku", "pelengkap"],
+                     help="pelengkap: seluruh kombinasi k = 2 tambahan (perlu tag skenario-k2-lengkap)")
     run.set_defaults(func=cmd_run)
 
-    sub.add_parser("analyze", help="hitung metrik Bab 3.8").set_defaults(func=cmd_analyze)
+    analyze = sub.add_parser("analyze", help="hitung metrik Bab 3.8")
+    analyze.add_argument("--cakupan", default="beku", choices=["beku", "lengkap"],
+                         help="beku: daftar yang dibekukan (hasil utama); lengkap: beku + pelengkap k = 2")
+    analyze.set_defaults(func=cmd_analyze)
+
+    sens = sub.add_parser("sensitivitas", help="pemecah seri, enumerasi k = 2 analitis, CLF, linearitas, dll.")
+    sens.set_defaults(func=cmd_sensitivity)
+
+    live_cmd = sub.add_parser("topologi-aktif", help="bukti topologi aktif dari OVS/Mininet + gambar PNG/SVG")
+    live_cmd.add_argument("--topo", required=True, choices=["A", "B"])
+    live_cmd.add_argument("--scenario", required=True)
+    live_cmd.add_argument("--cakupan", default="lengkap", choices=["beku", "pelengkap", "lengkap"])
+    live_cmd.add_argument("--tanpa-ping", action="store_true")
+    live_cmd.set_defaults(func=cmd_live)
 
     pilot = sub.add_parser("pilot", help="uji pendahuluan")
     pilot.add_argument("--nomor", type=int, required=True)
@@ -378,12 +470,18 @@ def main():
     freeze.add_argument("--m", nargs="+", type=int, default=[1, 2, 3, 5])
     freeze.add_argument("--bekukan", type=int, help="nilai m yang disetujui pengguna")
     freeze.add_argument("--acak-acak", type=int, default=1)
+    freeze.add_argument("--pelengkap-k2", action="store_true",
+                        help="tulis failure_scenarios_k2_lengkap.csv (seluruh kombinasi k = 2 di luar daftar beku)")
     freeze.set_defaults(func=cmd_freeze)
 
     validate = sub.add_parser("validate", help="validasi implementasi dan pengukuran (Tabel 3.10)")
     validate.add_argument("--topo", nargs="+", default=["A", "B"])
     validate.add_argument("--gabung-host", help="log tools/host_monitor.py dari laptop")
     validate.add_argument("--hanya-pemetaan", action="store_true", help="ulangi butir pemetaan port saja")
+    validate.add_argument("--batas-atas-ulang", action="store_true",
+                          help="nilai ulang butir batas atas dari bukti tersimpan (tanpa VM)")
+    validate.add_argument("--mekanisme-batas-atas", action="store_true",
+                          help="uji mekanisme kelebihan permintaan (qdisc, UDP, memori soket) di VM")
     validate.set_defaults(func=cmd_validate)
 
     demo_cmd = sub.add_parser("demo", help="satu run singkat untuk presentasi; tidak menulis ke data/raw")

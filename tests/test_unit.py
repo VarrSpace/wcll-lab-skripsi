@@ -155,13 +155,13 @@ class AnalysisTest(unittest.TestCase):
         inst = analysis.instance_table(summary, reach, None).set_index("scenario_id")
         self.assertEqual(inst.loc["A-k0", "wcll_pct"], 22)  # median, bukan rerata 44
         self.assertEqual(inst.loc["A-k1-01", "wcll_pct"], 40)
-        self.assertEqual(inst.loc["A-k1-02", "delta_wcll_pct"], 48)  # 70 - 22
+        self.assertEqual(inst.loc["A-k1-02", "delta_wcll_pp"], 48)  # 70 - 22
         base = analysis.base_condition_table(inst.reset_index())
         row = base[base["k"] == 1].iloc[0]
         self.assertEqual(row["wcll_pct"], 70)  # maksimum antar-instance
         self.assertEqual(row["scenario_wcll"], "A-k1-02")
         self.assertEqual(row["r_od_scenario_wcll_pct"], 50)
-        self.assertEqual(row["delta_wcll_pct"], 48)
+        self.assertEqual(row["delta_wcll_pp"], 48)
         topo = analysis.topology_table(base).iloc[0]
         self.assertEqual(topo["wcll_t_pct"], 70)
 
@@ -422,7 +422,7 @@ class SchemaTest(unittest.TestCase):
         self.assertEqual(len(export.SCHEMA), 7)
         self.assertEqual(export.SCHEMA["wcll_summary.csv"],
                          ["run_id", "scenario_id", "topologi", "k", "tingkat_trafik", "wcll_pct", "link_wcll",
-                          "delta_wcll_pct", "jumlah_pelanggaran_ambang"])
+                          "delta_wcll_pp", "jumlah_pelanggaran_ambang"])
 
     def test_parse_failed_links(self):
         self.assertEqual(failure.parse_failed_links("s1-s2;s3-s4"), [("s1", "s2"), ("s3", "s4")])
@@ -438,7 +438,7 @@ class ReportTest(unittest.TestCase):
     def test_rq2_marks_and_ties(self):
         inst = pd.DataFrame({"topologi": ["A"] * 3, "k": [1] * 3, "tingkat_trafik": ["tinggi"] * 3,
                              "scenario_id": ["A-k1-01", "A-k1-02", "A-k1-03"], "wcll_pct": [96.47, 96.45, 50.0],
-                             "delta_wcll_pct": [19.3, 19.28, -27.0], "r_od_pct": [100.0, 100.0, 62.5]})
+                             "delta_wcll_pp": [19.3, 19.28, -27.0], "r_od_pct": [100.0, 100.0, 62.5]})
         scen = pd.DataFrame({"scenario_id": ["A-k1-01", "A-k1-02", "A-k1-03"],
                              "tautan_gagal": ["s1-s2", "s3-s4", "s1-s8"]}).set_index("scenario_id")
         row = report.rq2_table(inst, scen, 0.05).iloc[0]

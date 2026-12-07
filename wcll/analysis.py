@@ -12,11 +12,57 @@ from wcll import traffic
 from wcll.export import SCHEMA, write_table
 
 
+COUNTER_COLUMNS = ("tx_bytes_a", "tx_bytes_b")
+
+
+def check_counter_series(group, run_id, link):
+    """Galat bila penghitung kosong atau menurun (reset) di dalam jendela ukur.
+
+    Topologi dibangun ulang pada setiap run sebelum jendela ukur dimulai, sehingga reset di dalam jendela
+    hanya mungkin terjadi bila switch atau antarmuka dibuat ulang saat pengukuran; data seperti itu ditolak.
+    """
+    for column in COUNTER_COLUMNS:
+        values = pd.to_numeric(group[column], errors="coerce")
+        if values.isna().any():
+            raise ValueError(f"{run_id}/{link}: {column} kosong pada {int(values.isna().sum())} sampel")
+        if (values.diff().dropna() < 0).any():
+            raise ValueError(f"{run_id}/{link}: {column} menurun di dalam jendela (reset penghitung)")
+
+
+def counter_integrity(counters):
+    """Ringkasan per run: jumlah sampel, interval antarsampel, selisih waktu baca antar-tautan, reset, nilai kosong."""
+    rows = []
+    for run_id, group in counters.groupby("run_id", sort=False):
+        links = group["link_id"].nunique()
+        stamps = group["timestamp"].astype(float).to_numpy()
+        usable = len(stamps) // links * links
+        grid = stamps[:usable].reshape(-1, links)
+        sample_time = grid.mean(axis=1)
+        gaps = sample_time[1:] - sample_time[:-1]
+        resets = empty = 0
+        for _, part in group.groupby("link_id"):
+            for column in COUNTER_COLUMNS:
+                values = pd.to_numeric(part[column], errors="coerce")
+                empty += int(values.isna().sum())
+                resets += int((values.diff().dropna() < 0).sum())
+        rows.append({"run_id": run_id, "jumlah_sampel": len(sample_time), "jendela_s": sample_time[-1] - sample_time[0],
+                     "interval_rerata_s": gaps.mean(), "interval_sd_s": gaps.std(), "interval_min_s": gaps.min(),
+                     "interval_maks_s": gaps.max(), "selisih_baca_median_s": float(pd.Series(grid.max(axis=1) - grid.min(axis=1)).median()),
+                     "selisih_baca_maks_s": float((grid.max(axis=1) - grid.min(axis=1)).max()),
+                     "reset_penghitung": resets, "nilai_kosong": empty})
+    return pd.DataFrame(rows)
+
+
 def utilization_from_counters(counters, capacity_by_run):
-    """Selisih tx_bytes per arah selama jendela -> bitrate -> utilisasi per arah -> maks dua arah."""
+    """Selisih tx_bytes per arah selama jendela -> bitrate -> utilisasi per arah -> maks dua arah.
+
+    Selang waktu memakai stempel waktu aktual sampel pertama dan terakhir. Penghitung yang kosong atau
+    menurun ditolak (check_counter_series).
+    """
     rows = []
     counters = counters.sort_values("timestamp")
     for (run_id, link), group in counters.groupby(["run_id", "link_id"], sort=False):
+        check_counter_series(group, run_id, link)
         first, last = group.iloc[0], group.iloc[-1]
         elapsed = float(last["timestamp"]) - float(first["timestamp"])
         if elapsed <= 0:
@@ -74,7 +120,7 @@ def instance_table(summary, reachability, metadata):
     table["cov_pct"] = (table["simpangan_baku"] / table["rerata"].where(table["rerata"] > 0)) * 100
     table = table.merge(merged.groupby(keys)["r_od_pct"].median().reset_index(), on=keys)
     baseline = (table[table["k"] == 0].set_index(["topologi", "tingkat_trafik"])["wcll_pct"])
-    table["delta_wcll_pct"] = [
+    table["delta_wcll_pp"] = [
         row.wcll_pct - baseline[(row.topologi, row.tingkat_trafik)]
         if (row.topologi, row.tingkat_trafik) in baseline.index else float("nan")
         for row in table.itertuples()
@@ -88,10 +134,13 @@ def base_condition_table(instances):
     rows = []
     for (topo, k, level), group in instances.groupby(["topologi", "k", "tingkat_trafik"]):
         worst = group.loc[group["wcll_pct"].idxmax()]
+        lowest = group["r_od_pct"].min()
         rows.append({"topologi": topo, "k": k, "tingkat_trafik": level, "wcll_pct": worst["wcll_pct"],
                      "scenario_wcll": worst["scenario_id"], "r_od_scenario_wcll_pct": worst["r_od_pct"],
-                     "r_od_min_pct": group["r_od_pct"].min(), "delta_wcll_pct": worst["delta_wcll_pct"],
-                     "jumlah_instance": len(group)})
+                     "r_od_min_pct": lowest, "delta_wcll_pp": worst["delta_wcll_pp"],
+                     "jumlah_instance": len(group),
+                     # WCLL maksimum dan R_OD minimum dapat berasal dari skenario berbeda; identitasnya dicatat.
+                     "scenario_r_od_min": ";".join(sorted(group[group["r_od_pct"] == lowest]["scenario_id"]))})
     return pd.DataFrame(rows)
 
 
@@ -119,12 +168,20 @@ def u_maks_table(instance_links):
             .rename(columns={"utilisasi_link_pct": "u_maks_pct"}))
 
 
-def clf_table(instance_links, tolerance):
-    """CLF atas failure instance (k > 0) per taraf, termasuk nilai seri."""
+def clf_table(instance_links, tolerance, per=("scenario_id", "tingkat_trafik")):
+    """CLF atas failure instance (k > 0), termasuk nilai seri.
+
+    Bawaan: proporsi kombinasi skenario x taraf. Dengan per=("scenario_id",) dihitung per skenario saja; bila
+    peringkat tautan tertinggi sama pada setiap taraf (laju naik proporsional, jalur tetap), keduanya identik.
+    CLF adalah frekuensi empiris di dalam ruang skenario yang diuji, bukan probabilitas kegagalan.
+    """
     rows = []
+    per = list(per)
     for topo, group in instance_links[instance_links["k"] > 0].groupby("topologi"):
         counts, total = {}, 0
-        for _, instance in group.groupby(["scenario_id", "tingkat_trafik"]):
+        if per == ["scenario_id"]:
+            group = group.groupby(["scenario_id", "link_id"])["utilisasi_link_pct"].max().reset_index()
+        for _, instance in group.groupby(per):
             total += 1
             values = instance.set_index("link_id")["utilisasi_link_pct"]
             for link in top_links(values, tolerance):
@@ -183,9 +240,16 @@ def select_attempts(metadata):
     return pd.DataFrame(chosen).reset_index(drop=True)
 
 
-def analyze(raw_dir, out_dir, capacity_by_topology, grid, tolerance):
+def analyze(raw_dir, out_dir, capacity_by_topology, grid, tolerance, scenario_ids=None):
+    """Analisis Bab 3.8 dari data mentah.
+
+    scenario_ids membatasi analisis pada daftar skenario tertentu, misalnya daftar beku saja. Data mentah
+    hanya ditambah per baris, sehingga run daftar pelengkap tidak mengubah hasil daftar beku.
+    """
     raw_dir, out_dir = Path(raw_dir), Path(out_dir)
     metadata = pd.read_csv(raw_dir / "run_metadata.csv", dtype={"catatan": str}).fillna({"catatan": ""})
+    if scenario_ids is not None:
+        metadata = metadata[metadata["scenario_id"].isin(set(scenario_ids))]
     failed = metadata[metadata["catatan"].str.startswith("GAGAL")]
     all_rows = len(metadata)
     metadata = select_attempts(metadata)
@@ -201,7 +265,7 @@ def analyze(raw_dir, out_dir, capacity_by_topology, grid, tolerance):
     summary = run_summary(utilization, metadata, grid, tolerance)
     instances = instance_table(summary, reachability, metadata)
     baseline = instances[instances["k"] == 0].set_index(["topologi", "tingkat_trafik"])["wcll_pct"]
-    summary["delta_wcll_pct"] = [
+    summary["delta_wcll_pp"] = [
         row.wcll_pct - baseline[(row.topologi, row.tingkat_trafik)]
         if (row.topologi, row.tingkat_trafik) in baseline.index else float("nan")
         for row in summary.itertuples()
@@ -220,6 +284,7 @@ def analyze(raw_dir, out_dir, capacity_by_topology, grid, tolerance):
     write_table(out_dir / "clf.csv", clf_table(instance_links, tolerance))
     write_table(out_dir / "n_theta.csv", n_theta_table(instance_links, grid))
     write_table(out_dir / "utilisasi_diminta.csv", demanded_rows(raw_dir / "paths", metadata, endpoints, capacity_by_run))
+    write_table(out_dir / "integritas_penghitung.csv", counter_integrity(counters))
     used_flagged = metadata[metadata["catatan"].str.contains("PERIKSA")]["run_id"].tolist()
     return {"run_dianalisis": len(metadata), "run_gagal_dilewati": len(failed), "run_tercatat": all_rows,
             "run_periksa_dipakai": used_flagged, "base": base, "instances": instances,

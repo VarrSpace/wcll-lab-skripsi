@@ -38,6 +38,11 @@ class Config:
     scenario_file: Path
     logs_dir: Path
 
+    @property
+    def supplement_file(self):
+        """Daftar pelengkap seluruh kombinasi k = 2 (permintaan pembimbing); daftar beku tidak diubah."""
+        return self.scenario_file.with_name("failure_scenarios_k2_lengkap.csv")
+
     def topo(self, name):
         return topology.TopologyDef.load(self.config_dir / f"topo_{name}.yaml")
 
@@ -82,9 +87,27 @@ def require_ready(cfg, topologies):
             raise SystemExit("Parameter melanggar batas metode: stabilisasi >= 5, jendela >= 60, jeda >= 2")
 
 
-def load_scenarios(cfg):
-    with open(cfg.scenario_file, newline="") as fh:
-        return list(csv.DictReader(fh))
+CAKUPAN = ("beku", "pelengkap", "lengkap")
+SUPPLEMENT_TAG = "skenario-k2-lengkap"
+
+
+def load_scenarios(cfg, cakupan="beku"):
+    """beku: daftar yang dibekukan sebelum eksperimen; pelengkap: kombinasi k = 2 tambahan; lengkap: keduanya."""
+    if cakupan not in CAKUPAN:
+        raise ValueError(f"cakupan {cakupan} tidak dikenal")
+    rows = []
+    if cakupan in ("beku", "lengkap"):
+        with open(cfg.scenario_file, newline="") as fh:
+            rows += list(csv.DictReader(fh))
+    if cakupan in ("pelengkap", "lengkap"):
+        if not cfg.supplement_file.exists():
+            raise SystemExit(f"{cfg.supplement_file.name} belum dibuat (cli.py freeze --pelengkap-k2)")
+        with open(cfg.supplement_file, newline="") as fh:
+            rows += list(csv.DictReader(fh))
+    ids = [r["scenario_id"] for r in rows]
+    if len(ids) != len(set(ids)):
+        raise SystemExit("scenario_id ganda antara daftar beku dan daftar pelengkap")
+    return rows
 
 
 def git_commit():
@@ -95,9 +118,9 @@ def git_commit():
     return commit, bool(dirty)
 
 
-def has_freeze_tag():
+def has_freeze_tag(tag="skenario-beku"):
     git = ["git", "-c", f"safe.directory={ROOT}", "-C", str(ROOT)]
-    return subprocess.call(git + ["rev-parse", "-q", "--verify", "refs/tags/skenario-beku"],
+    return subprocess.call(git + ["rev-parse", "-q", "--verify", f"refs/tags/{tag}"],
                            stdout=subprocess.DEVNULL) == 0
 
 
@@ -194,8 +217,10 @@ def run_one(cfg, scenario, level, repetition, run_id, commit, note=""):
         time.sleep(params["warmup_s"])
 
         mark("6_jendela_pengukuran")
+        timing = []
         samples = measurement.run_window(td.switches, ports, run_id, scenario["scenario_id"],
-                                         params["jendela_s"], params["interval_sampling_s"])
+                                         params["jendela_s"], params["interval_sampling_s"], timing)
+        export.write_rows(log_dir / "waktu_baca_switch.csv", timing, ["sampel", "switch", "t_mulai", "t_selesai"])
 
         mark("7_henti_trafik")
         forced = traffic_run.stop()
@@ -844,6 +869,172 @@ def parse_tc_dropped(text):
     return dropped
 
 
+def sender_totals(log_dir):
+    """Laju kirim (Mbit/s) dan paket menurut sisi pengirim iperf3 (*_client.json) pada satu kasus."""
+    rate, packets = 0.0, 0
+    for path in sorted(Path(log_dir).glob("*_client.json")):
+        end = json.loads(path.read_text())["end"]["sum"]
+        rate += end.get("bits_per_second", 0) / 1e6
+        packets += end.get("packets", 0)
+    return {"laju_kirim_mbps": rate, "paket_kirim": packets}
+
+
+def receiver_packets(log_dir):
+    packets, lost = 0, 0
+    for path in sorted(Path(log_dir).glob("*_server.json")):
+        end = json.loads(path.read_text())["end"]["sum"]
+        packets += end.get("packets", 0)
+        lost += end.get("lost_packets", 0)
+    return packets, lost
+
+
+def overload_verdict(row, drops, sent, received_packets=None):
+    """Status butir batas atas menurut Tabel 3.13: (1) beban terbawa tidak melampaui sekitar C_e, dan
+    (2) kelebihan permintaan tercatat sebagai paket dibuang ATAU sebagai laju diterima yang turun.
+
+    Versi lama hanya memeriksa paket dibuang, sehingga butir yang memenuhi cabang (2b) diberi status
+    SEBAGIAN. Bila laju kirim pengirim sendiri sudah sama dengan laju diterima dan tidak ada paket dibuang,
+    kelebihan permintaan tertahan di pengirim (tidak pernah dikirim); hal ini dicatat sebagai mekanisme.
+    """
+    total_drop = sum(drops.values())
+    bound_ok = row["utilisasi_tertinggi_pct"] <= 101
+    dropped = total_drop > 0 or row["tx_dropped_ovs"] > 0 or row["loss_maks_pct"] > 0
+    requested, received = row["diminta_total_mbps"], row["diterima_total_mbps"]
+    reduced = received < 0.99 * requested
+    held = (not dropped and sent["laju_kirim_mbps"] > 0
+            and abs(sent["laju_kirim_mbps"] - received) <= 0.01 * received)
+    detail = (f"terbawa {row['utilisasi_tertinggi_pct']:.2f}% pada {row['arah_tertinggi']}; diminta {requested:.2f}, "
+              f"dikirim {sent['laju_kirim_mbps']:.2f}, diterima {received:.2f} Mbit/s; paket kirim {sent['paket_kirim']}"
+              + (f", terima {received_packets}" if received_packets is not None else "")
+              + f"; loss iperf3 maks {row['loss_maks_pct']}%, tc dropped {total_drop}, tx_dropped OVS {row['tx_dropped_ovs']}")
+    if not bound_ok:
+        return False, detail + "; beban terbawa melampaui C_e"
+    if dropped:
+        return True, detail + "; kelebihan permintaan tercatat sebagai paket dibuang"
+    if reduced and held:
+        return "LULUS (mekanisme: pengirim tertahan)", detail + (
+            "; tidak ada paket dibuang, kelebihan permintaan tidak pernah dikirim karena pengirim tertahan")
+    if reduced:
+        return True, detail + "; kelebihan permintaan tercatat sebagai laju diterima yang turun"
+    return False, detail + "; kelebihan permintaan tidak tercatat"
+
+
+def reevaluate_overload(evidence):
+    """Nilai ulang butir batas atas dari bukti tersimpan (tanpa VM). Laporan lama tidak ditimpa."""
+    import pandas as pd
+
+    rows = []
+    for name in ("A", "B"):
+        path = evidence / f"validation_cases_{name}.csv"
+        if not path.exists():
+            continue
+        for case in pd.read_csv(path).fillna({"galat": ""}).to_dict("records"):
+            if case["uji"] not in ("batas_atas", "macet_tengah", "aliran_tunggal_bw"):
+                continue
+            log_dir = evidence / "kasus" / case["kasus"]
+            drops = parse_tc_dropped((log_dir / "tc_qdisc.txt").read_text())
+            sent = sender_totals(log_dir)
+            got, lost = receiver_packets(log_dir)
+            status, detail = overload_verdict(case, drops, sent, got)
+            rows.append({"topologi": name, "kasus": case["uji"], "status": status if isinstance(status, str)
+                         else ("LULUS" if status else "GAGAL"), "laju_diminta_mbps": case["diminta_total_mbps"],
+                         "laju_kirim_mbps": round(sent["laju_kirim_mbps"], 3), "laju_diterima_mbps": case["diterima_total_mbps"],
+                         "paket_kirim": sent["paket_kirim"], "paket_terima": got, "paket_hilang_iperf3": lost,
+                         "terbawa_pct": case["utilisasi_tertinggi_pct"], "tc_dropped": sum(drops.values()),
+                         "tx_dropped_ovs": case["tx_dropped_ovs"], "rincian": detail})
+    table = pd.DataFrame(rows)
+    table.to_csv(evidence / "validasi_batas_atas_ulang.csv", index=False)
+    lines = ["# Penilaian ulang butir batas atas (tanpa run baru)", "",
+             "Sumber: evidence/validation_cases_{A,B}.csv dan evidence/kasus/*/ (iperf3 JSON, tc_qdisc.txt).",
+             "Laporan validasi asli (validation_report.md) tidak diubah. Penilaian ulang memakai kriteria Tabel 3.13",
+             "secara lengkap: kelebihan permintaan boleh tercatat sebagai paket dibuang ATAU laju diterima yang turun.", "",
+             "| Topologi | Kasus | Status | Diminta | Dikirim | Diterima (Mbit/s) | Paket kirim | Paket terima | tc dropped |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for r in rows:
+        lines.append(f"| {r['topologi']} | {r['kasus']} | {r['status']} | {r['laju_diminta_mbps']} | {r['laju_kirim_mbps']} | "
+                     f"{r['laju_diterima_mbps']} | {r['paket_kirim']} | {r['paket_terima']} | {r['tc_dropped']} |")
+    (evidence / "validasi_batas_atas_ulang.md").write_text("\n".join(lines) + "\n")
+    return table
+
+
+def overload_mechanism_case(cfg, name, multiplier, evidence, commit, window_s=30):
+    """Uji mekanisme batas atas: OD-7 dengan laju multiplier x C_e; setiap 1 s dicatat statistik qdisc
+    antarmuka bottleneck (paket terkirim, dibuang, backlog) dan statistik UDP serta memori soket di host
+    pengirim (/proc/net/snmp dan ss -uam). Tujuannya memperlihatkan di mana kelebihan permintaan tertahan."""
+    td = cfg.topo(name)
+    capacity = float(td.capacity_mbps)
+    od = next(o for o in cfg.od_pairs if o["id"] == "OD-7")
+    case = f"{name}_mekanisme_x{multiplier:g}"
+    log_dir = evidence / "kasus_mekanisme" / case
+    log_dir.mkdir(parents=True, exist_ok=True)
+    mn_cleanup()
+    net = topology.build_network(td)
+    series = []
+    try:
+        ports = topology.port_map(td, net)
+        topology.assert_secure(td)
+        time.sleep(5)
+        paths, _ = forwarding.compute_paths(td, [], [od])
+        flows = forwarding.build_flows(td, ports, [od], paths)
+        forwarding.install_flows(td, flows)
+        forwarding.verify_flows(td, flows)
+        path = paths["OD-7"]
+        link = next(l for l in ports["links"] if {l["endpoint_a"], l["endpoint_b"]} == {path[0], path[1]})
+        iface = link["iface_a"] if link["endpoint_a"] == path[0] else link["iface_b"]
+        sender = net[od["src"]]
+        cfg_case = {"base_port": cfg.traffic.get("base_port", 5201), "laju_mbps": {"uji": capacity * multiplier}}
+        run = traffic.TrafficRun(net, td, cfg_case, "uji", log_dir, case)
+        run.start([od], {"OD-7"}, window_s + 5)
+        for second in range(window_s):
+            qdisc = subprocess.run(["tc", "-s", "qdisc", "show", "dev", iface], capture_output=True, text=True).stdout
+            snmp = sender.cmd("cat /proc/net/snmp")
+            sockets = sender.cmd("ss -u -a -m -n")
+            sent = re.search(r"Sent (\d+) bytes (\d+) pkt \(dropped (\d+), overlimits (\d+) requeues (\d+)\)", qdisc)
+            backlog = re.search(r"backlog (\d+)b (\d+)p", qdisc)
+            udp = [l.split() for l in snmp.splitlines() if l.startswith("Udp:")]
+            udp_row = dict(zip(udp[0][1:], udp[1][1:])) if len(udp) >= 2 else {}
+            skmem = re.search(r"skmem:\(r(\d+),rb(\d+),t(\d+),tb(\d+)", sockets)
+            series.append({"detik": second, "waktu": f"{time.time():.3f}", "antarmuka": iface,
+                           "qdisc_byte": sent and sent.group(1), "qdisc_paket": sent and sent.group(2),
+                           "qdisc_dibuang": sent and sent.group(3), "qdisc_overlimits": sent and sent.group(4),
+                           "backlog_byte": backlog and backlog.group(1), "backlog_paket": backlog and backlog.group(2),
+                           "udp_out_datagrams": udp_row.get("OutDatagrams"), "udp_sndbuf_errors": udp_row.get("SndbufErrors"),
+                           "soket_t_wmem": skmem and skmem.group(3), "soket_tb_sndbuf": skmem and skmem.group(4)})
+            (log_dir / "ss_terakhir.txt").write_text(sockets)
+            time.sleep(1)
+        run.stop()
+        time.sleep(2)
+    finally:
+        try:
+            net.stop()
+        finally:
+            mn_cleanup()
+    export.write_rows(log_dir / "deret_mekanisme.csv", series, list(series[0]) if series else ["detik"])
+    sent = sender_totals(log_dir)
+    got, lost = receiver_packets(log_dir)
+    drops = [int(r["qdisc_dibuang"] or 0) for r in series]
+    tmem = [int(r["soket_t_wmem"] or 0) for r in series]
+    tb = [int(r["soket_tb_sndbuf"] or 0) for r in series]
+    return {"kasus": case, "commit_kode": commit, "laju_diminta_mbps": capacity * multiplier,
+            "laju_kirim_mbps": round(sent["laju_kirim_mbps"], 3), "paket_kirim": sent["paket_kirim"],
+            "paket_terima": got, "paket_hilang_iperf3": lost, "qdisc_dibuang_akhir": drops[-1] if drops else None,
+            "backlog_paket_maks": max(int(r["backlog_paket"] or 0) for r in series) if series else None,
+            "soket_wmem_maks": max(tmem) if tmem else None, "soket_sndbuf": max(tb) if tb else None}
+
+
+def run_overload_mechanism(cfg, topologies, multipliers=(1.2, 2.0)):
+    import pandas as pd
+
+    commit, dirty = git_commit()
+    if dirty:
+        raise SystemExit("Kode belum di-commit; uji ditolak.")
+    evidence = ROOT / "evidence"
+    rows = [overload_mechanism_case(cfg, name, m, evidence, commit) for name in topologies for m in multipliers]
+    table = pd.DataFrame(rows)
+    table.to_csv(evidence / "kasus_mekanisme" / "ringkasan_mekanisme.csv", index=False)
+    return table
+
+
 def quiescent_port_gap(before, after):
     """Selisih tx pengirim terhadap rx tetangga dari dua pembacaan saat tidak ada trafik.
 
@@ -1044,18 +1235,10 @@ def validate_measurement(cfg, name, evidence, commit):
     for label, title in (("batas_atas", "Batas atas beban terbawa"), ("macet_tengah", "Kemacetan di tengah jalur")):
         if ok_row(label):
             row = rows[label]
-            drops = parse_tc_dropped((raw_dir / row["kasus"] / "tc_qdisc.txt").read_text())
-            total = sum(drops.values())
-            bound_ok = row["utilisasi_tertinggi_pct"] <= 101
-            recorded = total > 0 or row["tx_dropped_ovs"] > 0 or row["loss_maks_pct"] > 0
-            # Kriteria Tabel 3.10 ada dua: beban terbatas sekitar C_e, dan paket yang dibuang tercatat.
-            passed = bound_ok if recorded else ("SEBAGIAN" if bound_ok else False)
-            detail = (f"terbawa {row['utilisasi_tertinggi_pct']:.2f}% pada {row['arah_tertinggi']}, diterima "
-                      f"{row['diterima_total_mbps']:.2f} dari {row['diminta_total_mbps']:.2f} Mbit/s, loss iperf3 maks "
-                      f"{row['loss_maks_pct']}%, tc dropped {total}, tx_dropped OVS {row['tx_dropped_ovs']}")
-            if not recorded:
-                detail += "; paket dibuang tidak tercatat"
-            items.append((title, passed, detail, f"kasus/{row['kasus']}/tc_qdisc.txt"))
+            log_dir = raw_dir / row["kasus"]
+            drops = parse_tc_dropped((log_dir / "tc_qdisc.txt").read_text())
+            sent = sender_totals(log_dir)
+            items.append((title, *overload_verdict(row, drops, sent), f"kasus/{row['kasus']}/"))
     for label in ("trafik_tinggi", "trafik_tinggi_k1"):
         if ok_row(label, ("vm_idle_min_pct",)):
             row = rows[label]
@@ -1164,8 +1347,8 @@ def validation_host_merge(cfg, topologies, host_file):
     return extra
 
 
-def run_matrix(cfg, scenario_ids=None, levels=None, repetitions=None, allow_dirty=False):
-    scenarios = load_scenarios(cfg)
+def run_matrix(cfg, scenario_ids=None, levels=None, repetitions=None, allow_dirty=False, cakupan="beku"):
+    scenarios = load_scenarios(cfg, cakupan)
     if scenario_ids:
         scenarios = [s for s in scenarios if s["scenario_id"] in scenario_ids]
         missing = set(scenario_ids) - {s["scenario_id"] for s in scenarios}
@@ -1180,6 +1363,8 @@ def run_matrix(cfg, scenario_ids=None, levels=None, repetitions=None, allow_dirt
         note = "kode tidak bersih saat run"
     if not cfg.smoke and not has_freeze_tag():
         raise SystemExit("Tag skenario-beku belum ada; eksperimen penuh ditolak.")
+    if not cfg.smoke and cakupan != "beku" and not has_freeze_tag(SUPPLEMENT_TAG):
+        raise SystemExit(f"Tag {SUPPLEMENT_TAG} belum ada; daftar pelengkap harus di-commit dan diberi tag dulu.")
     levels = levels or list(cfg.traffic["laju_mbps"])
     repetitions = repetitions or cfg.params["repetisi"]
     results = []
