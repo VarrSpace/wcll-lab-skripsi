@@ -1,0 +1,67 @@
+dicatat: 2026-11-07T11:25:00+00:00
+catatan: direkam ulang setelah eksperimen penuh; spec_vm.txt (5 Nov 2026) mencatat kernel 5.15.0-198
+
+=== uname -r
+5.15.0-202-generic
+
+=== os-release
+PRETTY_NAME="Ubuntu 22.04.5 LTS"
+
+=== lscpu (ringkas)
+CPU(s):                                  2
+Model name:                              QEMU Virtual CPU version 2.5+
+Hypervisor vendor:                       KVM
+
+=== free -h
+               total        used        free      shared  buff/cache   available
+Mem:           3.8Gi       242Mi       2.4Gi       0.0Ki       1.2Gi       3.3Gi
+Swap:             0B          0B          0B
+
+=== lsblk
+NAME      SIZE TYPE FSTYPE   MOUNTPOINT
+fd0         4K disk          
+sr0       366K rom  iso9660  
+vda        20G disk          
+|-vda1   19.9G part ext4     /
+|-vda14     4M part          
+`-vda15   106M part vfat     /boot/efi
+
+=== Mininet
+2.3.0
+
+=== Open vSwitch
+ovs-vsctl (Open vSwitch) 2.17.12
+
+=== iperf3
+iperf 3.9 (cJSON 1.7.13)
+
+=== Python
+Python 3.10.12
+networkx 2.4
+pandas 1.3.5
+numpy 1.21.5
+matplotlib 3.5.1
+pyyaml 5.4.1
+
+=== iproute2/tc
+tc utility, iproute2-5.15.0, libbpf 0.5.0
+
+=== sysstat
+sysstat version 12.5.2
+
+=== Paket kernel terpasang
+linux-image-5.15.0-198-generic 5.15.0-198.208
+linux-image-5.15.0-202-generic 5.15.0-202.212
+linux-image-virtual 5.15.0.202.174
+
+=== Riwayat pemasangan kernel (dpkg.log)
+2026-11-06 06:50:40 install linux-image-5.15.0-202-generic:amd64 <none> 5.15.0-202.212
+2026-11-06 06:50:41 upgrade linux-image-virtual:amd64 5.15.0.198.171 5.15.0.202.174
+
+=== Pembaruan otomatis
+unattended-upgrades: disabled / inactive
+apt-daily-upgrade.timer: disabled / inactive
+apt-daily.timer: disabled / inactive
+
+=== Commit repositori
+1e61070 Tahap 9: perintah demo dan README reproduktibilitas
