@@ -1,4 +1,4 @@
-topologi,scenario_id,k,tingkat_trafik,wcll_pct,rerata,simpangan_baku,n_repetisi,cov_pct,r_od_pct,delta_wcll_pct
+topologi,scenario_id,k,tingkat_trafik,wcll_pct,rerata,simpangan_baku,n_repetisi,cov_pct,r_od_pct,delta_wcll_pp
 A,A-k0,0,rendah,25.72492717597388,25.72576539275663,0.001888412772740901,5,0.007340550393391226,100.0,0.0
 A,A-k0,0,sedang,51.45023295090843,51.45025338686035,0.0009313815845045722,5,0.0018102565550093745,100.0,0.0
 A,A-k0,0,tinggi,77.1745671157008,77.17462353335137,0.0009740251942261597,5,0.0012621055336994682,100.0,0.0

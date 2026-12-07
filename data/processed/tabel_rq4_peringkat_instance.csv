@@ -1,4 +1,4 @@
-topologi,tingkat_trafik,peringkat,scenario_id,k,tautan_gagal,kelas_pemilihan,wcll_pct,delta_wcll_pct,r_od_pct,link_wcll,cov_pct,penanda
+topologi,tingkat_trafik,peringkat,scenario_id,k,tautan_gagal,kelas_pemilihan,wcll_pct,delta_wcll_pp,r_od_pct,link_wcll,cov_pct,penanda
 A,rendah,1,A-k1-01,1,s1-s2,kritis,32.157,6.432,100.0,s3-s4,0.0015,
 A,rendah,1,A-k1-08,1,s3-s4,acak,32.156,6.431,100.0,s1-s2,0.0053,
 A,rendah,3,A-k1-04,1,s3-s6,kritis,19.294,-6.431,62.5,s1-s2,0.0035,[R]

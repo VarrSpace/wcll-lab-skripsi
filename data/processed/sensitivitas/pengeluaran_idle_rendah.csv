@@ -1,0 +1,2 @@
+ambang_idle_pct,run_dikeluarkan,jumlah,perubahan_maks_wcll_instance_pp,perubahan_maks_wcll_base_condition_pp,clf_identik
+5.0,A-k1-07_tinggi_r03;B-k1-04_rendah_r03;B-k1-05_tinggi_r01;B-k1-06_tinggi_r02;B-k1-09_rendah_r05;B-k2-01_tinggi_r01;B-k2-04_sedang_r02,7,0.0006512039793165059,0.0003147315896114833,True

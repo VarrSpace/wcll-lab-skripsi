@@ -1,4 +1,4 @@
-run_id,scenario_id,topologi,k,tingkat_trafik,wcll_pct,link_wcll,delta_wcll_pct,jumlah_pelanggaran_ambang
+run_id,scenario_id,topologi,k,tingkat_trafik,wcll_pct,link_wcll,delta_wcll_pp,jumlah_pelanggaran_ambang
 A-k0_rendah_r01,A-k0,A,0,rendah,25.72482720147119,s1-s2,-9.997450268883767e-05,33=0;67=0;80=0;90=0;100=0
 A-k0_rendah_r02,A-k0,A,0,rendah,25.72524537845453,s1-s2,0.0003182024806527295,33=0;67=0;80=0;90=0;100=0
 A-k0_rendah_r03,A-k0,A,0,rendah,25.72492717597388,s1-s2,0.0,33=0;67=0;80=0;90=0;100=0

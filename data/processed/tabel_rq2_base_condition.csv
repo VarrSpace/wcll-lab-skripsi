@@ -1,4 +1,4 @@
-topologi,k,tingkat_trafik,wcll_pct,delta_wcll_pct,scenario_wcll_seri,tautan_gagal_seri,r_od_scenario_wcll_pct,r_od_min_pct,r_od_rerata_pct,instance_r_od_lt_100,jumlah_instance,penanda
+topologi,k,tingkat_trafik,wcll_pct,delta_wcll_pp,scenario_wcll_seri,tautan_gagal_seri,r_od_scenario_wcll_pct,r_od_min_pct,r_od_rerata_pct,instance_r_od_lt_100,jumlah_instance,penanda
 A,0,rendah,25.725,0.0,A-k0,–,100,100.0,100.0,0,1,
 A,0,sedang,51.45,0.0,A-k0,–,100,100.0,100.0,0,1,
 A,0,tinggi,77.175,0.0,A-k0,–,100,100.0,100.0,0,1,

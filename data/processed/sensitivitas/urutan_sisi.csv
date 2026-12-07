@@ -1,0 +1,3 @@
+topologi,permutasi,pasangan_skenario_permutasi,jalur_berubah,wcll_tinggi_berubah,skenario_terdampak
+A,200,2800,832,542,A-k0;A-k1-02;A-k1-03;A-k1-04;A-k1-05
+B,200,3200,2588,1402,B-k0;B-k1-03;B-k1-04;B-k1-05;B-k1-06;B-k1-07;B-k1-08;B-k1-09;B-k1-10;B-k2-02;B-k2-03;B-k2-05

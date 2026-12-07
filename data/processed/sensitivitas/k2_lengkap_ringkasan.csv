@@ -1,0 +1,3 @@
+topologi,jumlah_kombinasi,jumlah_sampel_beku,cakupan_sampel_pct,kombinasi_memutus_od,wcll_tinggi_maks_semua_pct,wcll_tinggi_maks_sampel_pct,jumlah_kombinasi_pada_maks,r_od_min_semua_pct,kombinasi_r_od_min,r_od_min_sampel_pct,wcll_tinggi_maks_semua_pemecah_seri_pct
+A,28,5,17.857142857142858,28,57.881249999999994,57.881249999999994,12,0.0,s1-s2;s3-s4,25.0,57.881249999999994
+B,45,5,11.11111111111111,7,96.46874999999999,96.46874999999999,24,0.0,s1-s2;s3-s4,62.5,96.46874999999999
